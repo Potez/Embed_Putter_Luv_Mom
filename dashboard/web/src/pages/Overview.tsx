@@ -1,11 +1,11 @@
 import { useMemo } from "react";
 import { Link } from "react-router-dom";
 import {
-  activeBooking, nextBooking, peopleOf, roomStatus, soundLevel, toMs, isOffline,
-  type Booking, type Reading, type RoomMeta, type RoomStatus,
+  activeBooking, nextBooking, peopleOf, roomStatus, toMs, isOffline, noiseLevel, roomIssues, gatewayForRoom,
+  type Booking, type DeviceHealth, type Reading, type RoomMeta, type RoomStatus,
 } from "@roomsense/shared";
 import { useBookings, useDevices, useLives, useNow, useRoomList, type WithId } from "../hooks.ts";
-import { ago, fmtTime, minsLeft, Loading, SOUND, STATUS, StatusBadge } from "../ui.tsx";
+import { ago, fmtTime, minsLeft, Loading, STATUS, StatusBadge, NoiseMeter, IssueList, ModuleSummary } from "../ui.tsx";
 
 export default function Overview() {
   const now = useNow(1000);
@@ -36,7 +36,8 @@ export default function Overview() {
 
       <div className="rooms">
         {rooms.map((r, i) => (
-          <RoomCard key={r.id} room={r} live={lives[r.id]} status={statuses[i]} bookings={bookings} now={now} />
+          <RoomCard key={r.id} room={r} live={lives[r.id]} status={statuses[i]} bookings={bookings} now={now}
+            gateway={gatewayForRoom(devices, r.id)} />
         ))}
       </div>
 
@@ -49,14 +50,18 @@ function Kpi({ v, l }: { v: number | string; l: string }) {
   return <div className="kpi"><div className="v num">{v}</div><div className="l">{l}</div></div>;
 }
 
-function RoomCard({ room, live, status, bookings, now }: {
+function RoomCard({ room, live, status, bookings, now, gateway }: {
   room: WithId<RoomMeta>; live: Reading | null | undefined; status: RoomStatus; bookings: WithId<Booking>[]; now: number;
+  gateway: (DeviceHealth & { id: string }) | undefined;
 }) {
   const cur = activeBooking(bookings, room.id, now);
   const next = nextBooking(bookings, room.id, now);
   const people = peopleOf(live);
   const stale = isOffline(live, now);
-  const snd = soundLevel(live?.sound_db);
+  const noise = noiseLevel(live);
+  const issues = roomIssues(live, gateway?.modules, now);
+  const src = live?.people_ai !== undefined && live?.people_ai !== null ? "กล้อง AI"
+    : live?.people_ir !== undefined && live?.people_ir !== null ? "ตัวนับที่ประตู" : null;
 
   return (
     <Link to={`/room/${room.id}`} className={`room ${STATUS[status].cls}`} aria-label={`${room.name}: ${STATUS[status].label}`}>
@@ -73,13 +78,18 @@ function RoomCard({ room, live, status, bookings, now }: {
         <span className="of num">/ {cur ? cur.expected : "–"}</span>
         <span className="unit">คน {cur ? "(จริง / จอง)" : "(ไม่มีการจอง)"}</span>
       </div>
+      {src && <div className="people-src">นับจาก{src}</div>}
+
+      <IssueList issues={issues} max={4} />
 
       <div className="facts">
         <div>{live?.light_on ? "💡 ไฟเปิด" : "🌑 ไฟปิด"}<span className="muted">LDR {live?.ldr ?? "–"}</span></div>
         <div>🌡️ {live?.temp_c?.toFixed(1) ?? "–"}°C · 💧 {live?.humidity ?? "–"}%</div>
-        <div>{snd ? SOUND[snd] : "🔈 –"} <span className="muted">{live?.sound_db !== undefined ? `${Math.round(live.sound_db)} dB` : ""}</span></div>
         <div>{live?.pir ? "🚶 PIR ตรวจพบ" : "· PIR ไม่พบ"}</div>
+        <div>{live?.stop ? "⏹ STOP อยู่" : live?.idle_off ? "💤 ปิดไฟ (ไม่มีคนขยับ)" : "⚙️ อัตโนมัติ"}</div>
       </div>
+      <NoiseMeter level={noise} db={live?.sound_db} />
+      <ModuleSummary modules={gateway?.modules} />
 
       {cur ? (
         <div className="booking-box">

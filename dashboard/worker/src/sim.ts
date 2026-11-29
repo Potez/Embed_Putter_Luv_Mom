@@ -8,8 +8,10 @@
 // Scenario (repeats every 10 min):
 //   room-A: 4 people for ~4 min, then 1 person (underused vs 5 booked), then empty
 //   room-B: booked but nobody comes (no-show), lights stuck on (light_fail)
+//   + gateway 2026-11-29 fields: sound_level 1/2/3 (room-A gets loud at 3:20-3:40 -> level 3 +
+//     noise_alarm), stop/idle_off/idle_s, and devices/gw-*/health/modules (room-B: DHT11 broken)
 import { ServerValue } from "firebase-admin/database";
-import type { ControlCommand, Reading, RoomEvent } from "@roomsense/shared";
+import type { ControlCommand, ModuleStatus, Reading, RoomEvent } from "@roomsense/shared";
 import { db } from "./fb.ts";
 
 const FIRE = process.argv.includes("--fire");
@@ -20,10 +22,31 @@ type RoomId = (typeof ROOMS)[number];
 const t0 = Date.now();
 const nowSec = () => Math.floor(Date.now() / 1000);
 const jitter = (n: number) => (Math.random() - 0.5) * n;
-const state: Record<RoomId, { seq: number; ir: number; light: boolean; override?: boolean; temp: number }> = {
-  "room-A": { seq: 0, ir: 0, light: false, temp: 25.5 },
-  "room-B": { seq: 0, ir: 0, light: true, temp: 26.2 },
+const state: Record<RoomId, { seq: number; ir: number; light: boolean; override?: boolean; temp: number; lastMove: number; red: boolean; stop: boolean }> = {
+  "room-A": { seq: 0, ir: 0, light: false, temp: 25.5, lastMove: Date.now(), red: false, stop: false },
+  "room-B": { seq: 0, ir: 0, light: true, temp: 26.2, lastMove: Date.now() - 20 * 60_000, red: false, stop: false },
 };
+// same thresholds as gateway config.h (SOUND_YELLOW_DB / SOUND_RED_DB)
+const levelOf = (db: number): 1 | 2 | 3 => (db >= 82 ? 3 : db >= 72 ? 2 : 1);
+
+function modules(roomId: RoomId, s: (typeof state)[RoomId], n: number, db: number, ldr: number): Record<string, ModuleStatus> {
+  const lvl = levelOf(db);
+  return {
+    e18_a: { state: "ok", msg: "ปกติ", blocked: false, blocked_s: 0 },
+    e18_b: { state: "ok", msg: "ปกติ", blocked: false, blocked_s: 0 },
+    counter: { state: "ok", msg: "นับคนเข้า/ออก", people: n },
+    pir: { state: "ok", msg: n ? "มีการเคลื่อนไหว" : "ไม่มีการเคลื่อนไหว", motion: n > 0 },
+    flame: { state: "off", msg: "ปิดใช้งานใน config.h" },
+    sound: lvl === 3 ? { state: "warn", msg: "ดังมาก (ระดับ 3)", level: 3, db } : { state: "ok", msg: lvl === 2 ? "ดัง (ระดับ 2)" : "ปกติ (ระดับ 1)", level: lvl, db },
+    ldr: { state: "ok", msg: s.light ? "ไฟเปิด" : "ไฟปิด", ldr, threshold: 1500 },
+    dht11: roomId === "room-B" ? { state: "fail", msg: "อ่านไม่ได้เลยตั้งแต่บูต (สาย/ขา/ตัวเสีย)", temp_c: null } : { state: "ok", msg: "ปกติ", temp_c: s.temp },
+    servo: s.stop ? { state: "warn", msg: "หยุดฉุกเฉิน (STOP)" } : { state: "ok", msg: "พร้อม" },
+    buzzer: s.stop ? { state: "off", msg: "ปิดเสียงระหว่าง STOP" } : { state: "ok", msg: "พร้อม" },
+    button: s.stop ? { state: "warn", msg: "กด STOP อยู่: ปิดไฟ + หยุดอัตโนมัติ", stop: true } : { state: "ok", msg: "ปกติ", stop: false },
+    camera: { state: "ok", msg: "ส่งข้อมูลอยู่", age_s: 0 },
+    wifi: { state: "ok", msg: "ปกติ", rssi: -60 },
+  };
+}
 const buffer: { roomId: RoomId; r: Reading }[] = [];
 let outageUntil = 0;
 
@@ -43,7 +66,7 @@ async function tick() {
     const n = people(roomId, phase);
 
     // IR in/out events
-    if (n > s.ir) for (let i = s.ir; i < n; i++) await event(roomId, { ts: nowSec(), type: "enter" });
+    if (n > s.ir) for (let i = s.ir; i < n; i++) await event(roomId, { ts: nowSec(), type: "enter", detail: `A->B -> ${i + 1}` });
     if (n < s.ir) for (let i = n; i < s.ir; i++) await event(roomId, { ts: nowSec(), type: "exit" });
     s.ir = n;
 
@@ -57,6 +80,13 @@ async function tick() {
     }
 
     s.temp += n > 0 ? 0.01 : -0.005;
+    if (n > 0) s.lastMove = Date.now();
+    const loud = roomId === "room-A" && phase >= 200 && phase < 220;
+    const soundDb = loud ? Math.round(86 + jitter(4)) : Math.round(n > 0 ? 50 + n * 3 + jitter(6) : 36 + jitter(4));
+    const lvl = levelOf(soundDb);
+    if (lvl === 3 && !s.red) await event(roomId, { ts: nowSec(), type: "noise_alarm", detail: `level 3, ${soundDb} (>= 82)` });
+    s.red = lvl === 3;
+    const idleS = Math.floor((Date.now() - s.lastMove) / 1000);
     const r: Reading = {
       room_id: roomId,
       ts: nowSec(),
@@ -69,7 +99,11 @@ async function tick() {
       ldr: Math.round(s.light ? 800 + jitter(40) : 120 + jitter(20)),
       temp_c: +(s.temp + jitter(0.2)).toFixed(1),
       humidity: Math.round(58 + jitter(4)),
-      sound_db: Math.round(n > 0 ? 50 + n * 3 + jitter(6) : 36 + jitter(4)),
+      sound_db: soundDb,
+      sound_level: lvl,
+      stop: s.stop,
+      idle_off: idleS >= 15 * 60,
+      idle_s: idleS,
       flame: FIRE && roomId === "room-A" && elapsed > 30,
       node_seq: ++s.seq,
       buffered: false,
@@ -103,9 +137,16 @@ async function tick() {
         uptime_s: Math.floor(elapsed), heap_free: 180_000 + Math.round(jitter(4000)), last_seen: r.ts,
         reboots: 0, reconnects: 0,
       },
+      // one gateway per room with the per-module report (room-A -> gw-1, room-B -> gw-2)
+      [`devices/gw-${roomId === "room-A" ? 1 : 2}/health/modules`]: modules(roomId, s, n, soundDb, r.ldr ?? 0),
+      [`devices/gw-${roomId === "room-A" ? 1 : 2}/health/room_id`]: roomId,
     });
   }
 
+  await db.ref("devices/gw-2/health").update({
+    kind: "gateway", online: true, rssi: Math.round(-62 + jitter(8)), uptime_s: Math.floor(elapsed),
+    heap_free: 150_000 + Math.round(jitter(5_000)), last_seen: nowSec(), buffer_depth: 0, reboots: 0, reconnects: 0,
+  });
   await db.ref("devices/gw-1/health").update({
     kind: "gateway", online: true, rssi: Math.round(-60 + jitter(8)), uptime_s: Math.floor(elapsed),
     heap_free: 4_100_000 + Math.round(jitter(50_000)), last_seen: nowSec(), buffer_depth: buffer.length,
@@ -119,7 +160,7 @@ for (const roomId of ROOMS) {
     const c = snap.val() as ControlCommand | null;
     if (!c || c.done_ms) return;
     const s = state[roomId];
-    if (c.cmd === "servo_stop") s.override = s.light;
+    if (c.cmd === "servo_stop") { s.override = s.light; s.stop = true; }
     else { s.light = c.cmd === "light_on"; s.override = s.light; }
     await event(roomId, { ts: nowSec(), type: c.cmd === "servo_stop" ? "manual" : c.cmd, detail: `manual: ${c.cmd}`, by: c.by });
     await db.ref(`control/${roomId}/done_ms`).set(Date.now());

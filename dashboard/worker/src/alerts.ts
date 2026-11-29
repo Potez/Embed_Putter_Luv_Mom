@@ -64,7 +64,7 @@ function snapshot(now: number): Snapshot {
   return {
     nowMs: now,
     rooms: Object.entries(cache.meta).map(([id, m]) => ({ id, name: m.name, live: cache.live[id] ?? null })),
-    devices: Object.entries(cache.devices).map(([id, d]) => ({ id, kind: d.kind, room_id: d.room_id, last_seen: d.last_seen })),
+    devices: Object.entries(cache.devices).map(([id, d]) => ({ id, kind: d.kind, room_id: d.room_id, last_seen: d.last_seen, modules: d.modules })),
     bookings: Object.entries(cache.bookings).map(([id, b]) => ({ ...b, id })),
     since,
     lightFailEvents: cache.lightFail,

@@ -2,8 +2,8 @@
 // The worker tracks how long each condition has been true ("since") and
 // handles dedupe / notification channels.
 
-import type { AlertType, Booking, Reading, Severity } from "./types.ts";
-import { DEFAULTS, type Thresholds, isOccupied, isOffline, peopleOf, toMs, activeBooking } from "./logic.ts";
+import type { AlertType, Booking, ModuleStatus, Reading, Severity } from "./types.ts";
+import { DEFAULTS, type Thresholds, isOccupied, isOffline, peopleOf, toMs, activeBooking, moduleLabel } from "./logic.ts";
 
 export interface RoomInput {
   id: string;
@@ -16,6 +16,7 @@ export interface DeviceInput {
   kind: "gateway" | "node";
   room_id?: string;
   last_seen?: number; // seconds
+  modules?: Record<string, ModuleStatus>; // gateway only
 }
 
 export interface Snapshot {
@@ -50,6 +51,7 @@ export const CHANNELS: Record<AlertType, ("telegram" | "email")[]> = {
   temp_high: [],
   noise_high: [],
   recovered: [],
+  module_fail: ["telegram"],
 };
 
 export function conditions(s: Snapshot, t: Thresholds = DEFAULTS): Condition[] {
@@ -64,6 +66,17 @@ export function conditions(s: Snapshot, t: Thresholds = DEFAULTS): Condition[] {
         key: `offline:${d.id}`, type: "offline", severity: "high", roomId: null, holdMs: 0,
         message: `${d.kind === "gateway" ? "Gateway" : "Node"} ${d.id} ไม่ส่งข้อมูลเกิน ${t.OFFLINE_SEC} วินาที`,
         value: d.last_seen ? `เห็นล่าสุด ${new Date(toMs(d.last_seen)).toLocaleTimeString("th-TH")}` : "ไม่เคยเห็น",
+      });
+      continue; // offline device: its module report is stale
+    }
+    // a sensor / actuator on a gateway that reports "fail" (state "off" = disabled on purpose)
+    for (const [name, m] of Object.entries(d.modules ?? {})) {
+      if (m?.state !== "fail") continue;
+      out.push({
+        key: `module_fail:${d.id}:${name}`, type: "module_fail", severity: "medium", roomId: d.room_id ?? null,
+        holdMs: t.MODULE_FAIL_HOLD_SEC * 1000,
+        message: `${d.id}: ${moduleLabel(name)} ไม่ทำงาน — ${m.msg}`,
+        value: m.msg,
       });
     }
   }
@@ -119,7 +132,14 @@ export function conditions(s: Snapshot, t: Thresholds = DEFAULTS): Condition[] {
         message: `${room.name} อุณหภูมิสูงผิดปกติ`, value: `${live.temp_c.toFixed(1)} °C` });
     }
 
-    if (live.sound_db !== undefined && live.sound_db > t.NOISE_HIGH_DB) {
+    if (live.sound_level !== undefined) {
+      // the gateway decides the level itself (and beeps the buzzer at level 3): alert at once
+      if (live.sound_level === 3) {
+        out.push({ key: `noise_high:${room.id}`, type: "noise_high", severity: "medium", roomId: room.id, holdMs: 0,
+          message: `${room.name} เสียงดังมาก (ระดับ 3) ลำโพงในห้องเตือนแล้ว`,
+          value: live.sound_db !== undefined ? `ระดับ 3 · ${Math.round(live.sound_db)}` : "ระดับ 3" });
+      }
+    } else if (live.sound_db !== undefined && live.sound_db > t.NOISE_HIGH_DB) {
       out.push({ key: `noise_high:${room.id}`, type: "noise_high", severity: "low", roomId: room.id,
         holdMs: t.NOISE_MIN * min,
         message: `${room.name} เสียงดังเกินเกณฑ์นานกว่า ${t.NOISE_MIN} นาที`, value: `${Math.round(live.sound_db)} dB` });

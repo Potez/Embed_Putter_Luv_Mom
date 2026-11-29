@@ -4,17 +4,21 @@ import { push, ref, set } from "firebase/database";
 import {
   ComposedChart, LineChart, Line, Area, XAxis, YAxis, Tooltip, CartesianGrid, ReferenceArea, ResponsiveContainer, Legend,
 } from "recharts";
-import { activeBooking, peopleOf, roomStatus, toMs, type ControlCommand, type EventType, type Reading } from "@roomsense/shared";
+import {
+  activeBooking, peopleOf, roomStatus, toMs, noiseLevel, roomIssues, gatewayForRoom,
+  type ControlCommand, type EventType, type Reading,
+} from "@roomsense/shared";
 import { auth, db } from "../firebase.ts";
-import { useAlerts, useBookings, useEvents, useNow, useReadings, useRoomList, useValue } from "../hooks.ts";
-import { ago, Card, chartColor, Empty, fmtTime, Loading, SevBadge, StatusBadge } from "../ui.tsx";
+import { useAlerts, useBookings, useDevices, useEvents, useNow, useReadings, useRoomList, useValue } from "../hooks.ts";
+import { ago, Card, chartColor, Empty, fmtTime, Loading, SevBadge, StatusBadge, NoiseMeter, IssueList, ModuleGrid, ModuleSummary } from "../ui.tsx";
 
 const RANGES = [{ h: 3, l: "3 ชม." }, { h: 12, l: "12 ชม." }, { h: 24, l: "24 ชม." }];
 
 const EVENT_LABEL: Record<EventType, string> = {
-  enter: "🚶 คนเข้า (IR)", exit: "🚶‍➡️ คนออก (IR)", light_on: "💡 ไฟเปิด", light_off: "🌑 ไฟปิด",
+  enter: "🚶 คนเข้า (ประตู) · ลำโพงดัง 1 ที", exit: "🚶‍➡️ คนออก (ประตู)", light_on: "💡 ไฟเปิด", light_off: "🌑 ไฟปิด",
   light_fail: "⚠️ ไฟไม่ตอบสนอง", manual: "🖐️ สั่งงานด้วยมือ", reboot: "🔄 รีบูต", reconnect: "📶 เชื่อมต่อใหม่",
-  backfill: "📦 ส่งข้อมูลย้อนหลัง",
+  backfill: "📦 ส่งข้อมูลย้อนหลัง", noise_alarm: "🔴 เสียงดังระดับ 3 · ลำโพงเตือน",
+  no_motion: "💤 ไม่มีการเคลื่อนไหว 15 นาที · ปิดไฟ",
 };
 
 /** Average readings into fixed buckets so charts stay light. */
@@ -52,6 +56,8 @@ export default function RoomDetail() {
   const alertsSince = useMemo(() => Date.now() - 86_400_000, []);
   const alerts = useAlerts(alertsSince);
   const control = useValue<ControlCommand>(`control/${id}`, [id]);
+  const devices = useDevices();
+  const gateway = gatewayForRoom(devices, id);
 
   const data = useMemo(() => bucketize(readings ?? [], Math.max(30, Math.round((hours * 3600) / 240))), [readings, hours]);
   const roomBookings = (bookings ?? []).filter((b) => b.room_id === id);
@@ -80,7 +86,30 @@ export default function RoomDetail() {
         </div>
       </div>
 
+      <div className="grid grid-2">
+        <Card title="ตอนนี้ในห้อง">
+          <div className="people">
+            <span className="now num">{live ? peopleOf(live) : "–"}</span>
+            <span className="unit">คน</span>
+          </div>
+          <div className="stack" style={{ gap: 10, marginTop: 10 }}>
+            <NoiseMeter level={noiseLevel(live)} db={live?.sound_db} />
+            <div className="small">
+              {live?.light_on ? "💡 ไฟเปิด" : "🌑 ไฟปิด"} · {live?.stop ? "⏹ STOP อยู่" : live?.idle_off ? "💤 ปิดไฟเพราะไม่มีคนขยับ" : "⚙️ อัตโนมัติ"}
+              {live?.idle_s !== undefined && <span className="muted"> · ไม่มีการเคลื่อนไหวมา {Math.floor(live.idle_s / 60)} นาที</span>}
+            </div>
+          </div>
+        </Card>
+        <Card title="ปัญหาตอนนี้">
+          <IssueList issues={roomIssues(live, gateway?.modules, now)} />
+        </Card>
+      </div>
+
       <Controls roomId={id} lightOn={!!live?.light_on} control={control} now={now} />
+
+      <Card title="สถานะอุปกรณ์ทุกตัวในห้อง" actions={<span className="small muted">{gateway ? `${gateway.id} · ` : ""}<ModuleSummary modules={gateway?.modules} /></span>}>
+        <ModuleGrid modules={gateway?.modules} />
+      </Card>
 
       <Card title="จำนวนคน (AI) เทียบกับช่วงเวลาที่จอง">
         {readings === undefined ? <Loading /> : !data.length ? <Empty>ยังไม่มีข้อมูลในช่วงนี้</Empty> : (

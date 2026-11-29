@@ -190,3 +190,28 @@ th { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: upp
 .login { min-height: 100dvh; display: grid; place-items: center; padding: 16px; }
 .login form { width: min(100%, 380px); display: flex; flex-direction: column; gap: 12px; }
 .error { color: var(--noshow); font-size: 14px; }
+
+/* ---------- noise meter / issues / modules (gateway 2026-11-29) ---------- */
+:root { --n1: #16a34a; --n2: #eab308; --n3: #dc2626; }
+.noise { display: flex; align-items: center; gap: 8px; font-size: 14px; }
+.noise-bars { display: inline-flex; gap: 3px; }
+.noise-bars i { width: 14px; height: 14px; border-radius: 3px; background: var(--surface-2); border: 1px solid var(--border); }
+.noise-bars i.on.n1 { background: var(--n1); border-color: var(--n1); }
+.noise-bars i.on.n2 { background: var(--n2); border-color: var(--n2); }
+.noise-bars i.on.n3 { background: var(--n3); border-color: var(--n3); }
+.noise-3 { color: var(--noshow); font-weight: 700; }
+.noise-2 { color: var(--under); font-weight: 600; }
+
+.issues { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.issues li { border-radius: 8px; padding: 4px 10px; font-size: 13px; }
+.issues.ok { font-size: 13px; color: var(--free); background: var(--free-bg); border-radius: 8px; padding: 4px 10px; }
+
+.mod-count { margin-left: 8px; white-space: nowrap; }
+.modules { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 240px), 1fr)); }
+.module { border: 1px solid var(--border); border-left-width: 5px; border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 4px; background: var(--surface); }
+.module-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+.module.mod-ok { border-left-color: var(--free); }
+.module.mod-warn { border-left-color: var(--under); }
+.module.mod-fail { border-left-color: var(--noshow); background: var(--noshow-bg); }
+.module.mod-off { border-left-color: var(--border); opacity: .75; }
+.people-src { font-size: 12px; color: var(--muted); }

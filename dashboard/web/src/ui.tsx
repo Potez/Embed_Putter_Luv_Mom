@@ -1,5 +1,8 @@
 import type { ReactNode } from "react";
-import type { RoomStatus, Severity, SoundLevel } from "@roomsense/shared";
+import {
+  moduleCounts, moduleIcon, moduleLabel, moduleList,
+  type Issue, type ModuleState, type ModuleStatus, type NoiseLevel, type RoomStatus, type Severity, type SoundLevel,
+} from "@roomsense/shared";
 
 // Colour + icon + text together, never colour alone (spec §5).
 export const STATUS: Record<RoomStatus, { label: string; icon: string; cls: string }> = {
@@ -81,3 +84,90 @@ export function downloadCsv(filename: string, rows: (string | number | boolean |
 /** Recharts colours read from CSS tokens so charts follow light/dark theme. */
 export const chartColor = (name: string) =>
   getComputedStyle(document.documentElement).getPropertyValue(`--${name}`).trim() || "#888";
+
+// ---------- noise: 3 levels (gateway sound_level) ----------
+export const NOISE: Record<NoiseLevel, { label: string; cls: string }> = {
+  1: { label: "ระดับ 1 · ปกติ", cls: "noise-1" },
+  2: { label: "ระดับ 2 · ดัง", cls: "noise-2" },
+  3: { label: "ระดับ 3 · ดังมาก!", cls: "noise-3" },
+};
+
+/** Three segments that light up green / yellow / red, plus the text (never colour alone). */
+export function NoiseMeter({ level, db }: { level: NoiseLevel | null; db?: number }) {
+  return (
+    <div className={`noise ${level ? NOISE[level].cls : ""}`} role="meter" aria-valuemin={1} aria-valuemax={3}
+      aria-valuenow={level ?? undefined} aria-label={level ? `เสียง ${NOISE[level].label}` : "เสียง: ไม่มีข้อมูล"}>
+      <span className="noise-bars" aria-hidden>
+        {[1, 2, 3].map((i) => <i key={i} className={level && i <= level ? `on n${i}` : ""} />)}
+      </span>
+      <span>🔊 {level ? NOISE[level].label : "–"}</span>
+      {db !== undefined && <span className="muted small num">({Math.round(db)})</span>}
+    </div>
+  );
+}
+
+// ---------- problems right now ----------
+const ISSUE_CLS: Record<Issue["level"], string> = {
+  critical: "sev-critical", high: "sev-high", medium: "sev-medium", low: "sev-low", info: "sev-info",
+};
+
+export function IssueList({ issues, max }: { issues: Issue[]; max?: number }) {
+  if (!issues.length) return <div className="issues ok">✅ ทุกอย่างปกติ</div>;
+  const shown = max ? issues.slice(0, max) : issues;
+  return (
+    <ul className="issues">
+      {shown.map((i, k) => <li key={k} className={ISSUE_CLS[i.level]}>{i.text}</li>)}
+      {max && issues.length > max && <li className="muted small">และอีก {issues.length - max} รายการ</li>}
+    </ul>
+  );
+}
+
+// ---------- module status ----------
+export const MODULE_STATE: Record<ModuleState, { label: string; icon: string; cls: string }> = {
+  ok:   { label: "ปกติ", icon: "🟢", cls: "st-free" },
+  warn: { label: "เตือน", icon: "🟡", cls: "st-under" },
+  fail: { label: "เสีย", icon: "🔴", cls: "st-noshow" },
+  off:  { label: "ปิดอยู่", icon: "⚪", cls: "st-offline" },
+};
+
+/** "11 ปกติ · 1 เตือน · 1 เสีย" */
+export function ModuleSummary({ modules }: { modules?: Record<string, ModuleStatus> }) {
+  if (!modules) return <span className="muted small">โมดูล: ยังไม่มีรายงาน</span>;
+  const c = moduleCounts(modules);
+  return (
+    <span className="small">
+      โมดูล: {(["ok", "warn", "fail", "off"] as ModuleState[]).filter((k) => c[k]).map((k) => (
+        <span key={k} className="mod-count">{MODULE_STATE[k].icon} {c[k]} {MODULE_STATE[k].label}</span>
+      ))}
+    </span>
+  );
+}
+
+const SKIP_KEYS = new Set(["state", "msg"]);
+const fmtVal = (v: unknown) =>
+  v === null || v === undefined ? "–" : typeof v === "boolean" ? (v ? "ใช่" : "ไม่") : String(v);
+
+export function ModuleGrid({ modules }: { modules?: Record<string, ModuleStatus> }) {
+  const list = moduleList(modules);
+  if (!list.length) return <Empty>gateway ยังไม่ได้รายงานสถานะโมดูล</Empty>;
+  return (
+    <div className="modules">
+      {list.map(([name, m]) => {
+        const st = MODULE_STATE[m.state] ?? MODULE_STATE.off;
+        const vals = Object.entries(m).filter(([k]) => !SKIP_KEYS.has(k));
+        return (
+          <div key={name} className={`module mod-${m.state}`}>
+            <div className="module-head">
+              <strong>{moduleIcon(name)} {moduleLabel(name)}</strong>
+              <span className={`badge ${st.cls}`}>{st.icon} {st.label}</span>
+            </div>
+            <div className="small">{m.msg}</div>
+            {vals.length > 0 && (
+              <div className="small muted num">{vals.map(([k, v]) => `${k} ${fmtVal(v)}`).join(" · ")}</div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}

@@ -80,3 +80,28 @@ The dashboard shows "⏳ waiting for gateway" until then.
 
 The security rules (`database.rules.json`) only allow this account to write sensor data;
 staff accounts cannot forge readings or alerts (verified against the emulator).
+
+## Additions 2026-11-29 (gateway firmware/gateway/README.md §8)
+
+`rooms/{roomId}/live` + `readings/{ts}` — new optional keys
+| key | type | meaning |
+|---|---|---|
+| `people_ir` | int | now a real count from the 2-beam door counter (A→B enter, B→A exit, never < 0) |
+| `sound_level` | 1 \| 2 \| 3 | noise level decided on the board: 1 green, 2 yellow, 3 red (board beeps the buzzer). Dashboard prefers it over `sound_db` |
+| `stop` | bool | emergency STOP latched (button or `servo_stop`): light off, automation + buzzer disabled, `light_on` refused |
+| `idle_off` | bool | nobody moved for 15 min → servo turned the light off, count reset to 0 |
+| `idle_s` | int | seconds since the last motion / door activity |
+
+`rooms/{roomId}/events` — new `type` values: `noise_alarm` (level 3), `no_motion` (15 min idle → light off)
+
+`devices/{gatewayId}/health` — new keys: `room_id` (room it serves), `modules/{name}`:
+```json
+"modules": {
+  "dht11": { "state": "fail", "msg": "อ่านไม่ได้เลยตั้งแต่บูต (สาย/ขา/ตัวเสีย)", "temp_c": null, "fails": 12 },
+  "sound": { "state": "ok", "msg": "ปกติ (ระดับ 1)", "level": 1, "db": 66, "raw": 410 }
+}
+```
+`state`: `ok` working · `warn` works but looks wrong · `fail` not working (worker alert `module_fail` after 60 s) · `off` disabled in config.
+Names: `e18_a e18_b counter pir flame sound ldr dht11 servo buzzer button camera wifi`.
+
+`devices/node-A/health` has `local: true` and is always online while the gateway reads the sensors itself (`USE_REMOTE_NODE=0`).

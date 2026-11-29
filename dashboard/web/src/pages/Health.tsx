@@ -3,7 +3,7 @@ import { onValue, ref } from "firebase/database";
 import { packetDelivery, sensorToCloudMs, stats, toMs, type Reading } from "@roomsense/shared";
 import { db } from "../firebase.ts";
 import { useDevices, useEvents, useNow, useReadings, useRoomList, useValue } from "../hooks.ts";
-import { ago, Card, downloadCsv, Empty, fmtDateTime, Loading } from "../ui.tsx";
+import { ago, Card, downloadCsv, Empty, fmtDateTime, Loading, ModuleGrid, ModuleSummary } from "../ui.tsx";
 
 const WINDOWS = [{ m: 15, l: "15 นาที" }, { m: 60, l: "1 ชม." }, { m: 24 * 60, l: "24 ชม." }];
 const fmtUptime = (s?: number) => {
@@ -60,6 +60,17 @@ export default function Health() {
           </div>
         )}
       </Card>
+
+      {devices.filter((d) => d.modules).map((d) => {
+        const online = !!d.last_seen && now - toMs(d.last_seen) < 60_000;
+        return (
+          <Card key={`mod-${d.id}`}
+            title={<>โมดูลของ {d.id}{d.room_id ? ` · ${rooms.find((r) => r.id === d.room_id)?.name ?? d.room_id}` : ""}</>}
+            actions={<span className="small muted">{online ? "" : "⚫ offline — ค่าด้านล่างเป็นค่าล่าสุดที่ได้รับ · "}<ModuleSummary modules={d.modules} /></span>}>
+            <ModuleGrid modules={d.modules} />
+          </Card>
+        );
+      })}
 
       <div className="grid grid-2">
         {rooms.map((r) => <RoomMetrics key={`${r.id}-${win}`} roomId={r.id} name={r.name} from={from} />)}

@@ -1,4 +1,4 @@
-import type { Booking, Reading } from "./types.ts";
+import type { Booking, DeviceHealth, ModuleState, ModuleStatus, NoiseLevel, Reading } from "./types.ts";
 
 export const DEFAULTS = {
   OFFLINE_SEC: 60,
@@ -11,6 +11,10 @@ export const DEFAULTS = {
   LIGHT_EMPTY_MIN: 10,      // light still on with nobody for this long -> light_fail
   DEDUPE_MIN: 10,
   FIRE_RENOTIFY_MIN: 1,
+  // noise levels when the gateway does not send sound_level (same numbers as gateway config.h)
+  NOISE_YELLOW_DB: 72,
+  NOISE_RED_DB: 82,
+  MODULE_FAIL_HOLD_SEC: 60, // a module must report "fail" this long before an alert
 };
 export type Thresholds = typeof DEFAULTS;
 
@@ -36,6 +40,88 @@ export type SoundLevel = "quiet" | "talk" | "loud";
 export function soundLevel(db: number | undefined): SoundLevel | null {
   if (db === undefined || db === null) return null;
   return db < 45 ? "quiet" : db < 65 ? "talk" : "loud";
+}
+
+/** 3-level noise: the gateway's own decision (sound_level) first, else from sound_db. */
+export function noiseLevel(r: Reading | null | undefined, t: Thresholds = DEFAULTS): NoiseLevel | null {
+  if (!r) return null;
+  if (r.sound_level === 1 || r.sound_level === 2 || r.sound_level === 3) return r.sound_level;
+  if (r.sound_db === undefined || r.sound_db === null) return null;
+  return r.sound_db >= t.NOISE_RED_DB ? 3 : r.sound_db >= t.NOISE_YELLOW_DB ? 2 : 1;
+}
+
+/** Thai label + icon for every module the gateway reports (unknown names fall back to the key). */
+export const MODULES: Record<string, { label: string; icon: string }> = {
+  e18_a:   { label: "เซนเซอร์ประตู A (นอก)", icon: "🚪" },
+  e18_b:   { label: "เซนเซอร์ประตู B (ใน)", icon: "🚪" },
+  counter: { label: "ตัวนับคนเข้า/ออก", icon: "🔢" },
+  pir:     { label: "PIR ตรวจการเคลื่อนไหว", icon: "🚶" },
+  flame:   { label: "เซนเซอร์เปลวไฟ", icon: "🔥" },
+  sound:   { label: "เซนเซอร์เสียง KY-037", icon: "🔊" },
+  ldr:     { label: "LDR วัดแสง", icon: "💡" },
+  dht11:   { label: "DHT11 อุณหภูมิ/ความชื้น", icon: "🌡️" },
+  servo:   { label: "Servo กดสวิตช์ไฟ", icon: "🦾" },
+  buzzer:  { label: "ลำโพง (buzzer)", icon: "🔔" },
+  button:  { label: "ปุ่ม STOP", icon: "⏹" },
+  camera:  { label: "กล้อง AI", icon: "📷" },
+  wifi:    { label: "Wi-Fi", icon: "📶" },
+  sensors: { label: "เซนเซอร์ (node)", icon: "📡" },
+};
+export const moduleLabel = (name: string) => MODULES[name]?.label ?? name;
+export const moduleIcon = (name: string) => MODULES[name]?.icon ?? "•";
+
+const MODULE_ORDER = Object.keys(MODULES);
+/** Modules sorted in a fixed order (known first), as [name, status] pairs. */
+export function moduleList(mods: Record<string, ModuleStatus> | undefined): [string, ModuleStatus][] {
+  const rank = (n: string) => { const i = MODULE_ORDER.indexOf(n); return i < 0 ? 999 : i; };
+  return Object.entries(mods ?? {}).sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]));
+}
+
+export function moduleCounts(mods: Record<string, ModuleStatus> | undefined): Record<ModuleState, number> {
+  const c: Record<ModuleState, number> = { ok: 0, warn: 0, fail: 0, off: 0 };
+  for (const m of Object.values(mods ?? {})) if (m && m.state in c) c[m.state]++;
+  return c;
+}
+
+/**
+ * The gateway whose modules belong to a room: room_id match first; if no gateway says which
+ * room it serves and there is exactly one gateway with modules, use it.
+ */
+export function gatewayForRoom<T extends DeviceHealth & { id: string }>(devices: T[] | undefined, roomId: string): T | undefined {
+  const gws = (devices ?? []).filter((d) => d.kind === "gateway" && d.modules);
+  return gws.find((d) => d.room_id === roomId) ?? (gws.length === 1 && !gws[0].room_id ? gws[0] : undefined);
+}
+
+export type IssueLevel = "critical" | "high" | "medium" | "low" | "info";
+export interface Issue { level: IssueLevel; text: string }
+
+/** Everything wrong with a room right now, worst first (for the room card / detail page). */
+export function roomIssues(
+  live: Reading | null | undefined,
+  modules: Record<string, ModuleStatus> | undefined,
+  nowMs: number,
+  t: Thresholds = DEFAULTS,
+): Issue[] {
+  const out: Issue[] = [];
+  if (live?.flame) out.push({ level: "critical", text: "🔥 ตรวจพบไฟ!" });
+  if (isOffline(live, nowMs, t.OFFLINE_SEC)) {
+    out.push({ level: "high", text: live ? `ไม่มีข้อมูลเกิน ${t.OFFLINE_SEC} วินาที` : "ยังไม่เคยได้รับข้อมูล" });
+    return out; // stale data: the rest is unknown
+  }
+  const r = live!;
+  if (r.stop) out.push({ level: "high", text: "⏹ กดปุ่ม STOP อยู่ — ปิดไฟและหยุดระบบอัตโนมัติ" });
+  const nl = noiseLevel(r, t);
+  if (nl === 3) out.push({ level: "high", text: "🔴 เสียงดังมาก (ระดับ 3) — ลำโพงเตือนแล้ว" });
+  else if (nl === 2) out.push({ level: "medium", text: "🟡 เสียงเริ่มดัง (ระดับ 2)" });
+  for (const [name, m] of moduleList(modules)) {
+    if (m.state === "fail") out.push({ level: "medium", text: `${moduleIcon(name)} ${moduleLabel(name)}: ${m.msg}` });
+  }
+  for (const [name, m] of moduleList(modules)) {
+    if (m.state === "warn" && !(name === "sound" && nl) && !(name === "button" && r.stop) && !(name === "servo" && r.stop))
+      out.push({ level: "low", text: `${moduleIcon(name)} ${moduleLabel(name)}: ${m.msg}` });
+  }
+  if (r.idle_off) out.push({ level: "info", text: "💤 ไม่มีการเคลื่อนไหวเกิน 15 นาที — ปิดไฟแล้ว" });
+  return out;
 }
 
 export function activeBooking<T extends Booking>(bookings: T[], roomId: string, nowMs: number): T | undefined {
