@@ -2,6 +2,7 @@
 #include "config.h"
 #include "sensors.h"
 #include "firebase_client.h"
+#include "buzzer.h"
 #include <esp_task_wdt.h>
 #if !MOCK_SENSORS
 #include <ESP32Servo.h>
@@ -28,6 +29,9 @@ static uint32_t s_lastPressMs = 0;
 static bool s_havePressed = false;
 static uint32_t s_failUntil = 0;                 // light_fail cooldown
 static bool s_failWant = false;
+// module status
+static volatile uint32_t s_presses = 0, s_lastFailS = 0, s_lastOkS = 0;
+static volatile bool s_busy = false;
 
 // ---------------------------------------------------------------- STOP button ISR (E2)
 // Only flags + wakes the actuator task. The task confirms LOW >= STOP_DEBOUNCE_LOW_MS.
@@ -94,6 +98,10 @@ bool actuator_request_manual(CtrlAction action, bool want_on, const char* by) {
   ActuatorCmd c{};
   c.source = SRC_MANUAL; c.action = action; c.want_on = want_on;
   strlcpy(c.by, by ? by : "", sizeof c.by);
+  if (action == ACT_SET_LIGHT && want_on && s_stopLatched) {   // emergency STOP: nothing may turn on
+    Serial.printf("[act] light_on by %s refused: STOP is latched\n", by ? by : "?");
+    return true;                                 // handled (mark done), not executed
+  }
   if (action == ACT_SERVO_STOP) {                // takes effect immediately, queue only logs it
     s_abort = true;
     portENTER_CRITICAL(&s_mux);
@@ -140,7 +148,7 @@ static void servoToRestAndRelease() {
 }
 
 // One press of the wall switch. Servo is attached only during the press.
-static bool pressSwitch() {
+static bool pressSwitch(bool wantOn) {
   if (s_havePressed && millis() - s_lastPressMs < SERVO_MIN_GAP_MS) {
     if (!waitAbortable(SERVO_MIN_GAP_MS - (millis() - s_lastPressMs))) return false;
   }
@@ -153,7 +161,8 @@ static bool pressSwitch() {
   return waitAbortable(SERVO_MOVE_MS);
 #else
   s_servo.attach(PIN_SERVO, 500, 2400);
-  s_servo.write(SERVO_PRESS_ANGLE);
+  s_servo.write(wantOn ? SERVO_ON_ANGLE : SERVO_OFF_ANGLE);
+  s_presses = s_presses + 1;
   if (!waitAbortable(SERVO_MOVE_MS)) return false;          // caller moves to rest + detaches
   s_servo.write(SERVO_REST_ANGLE);
   if (!waitAbortable(SERVO_MOVE_MS)) return false;
@@ -171,7 +180,7 @@ static void ensureLight(const ActuatorCmd& c) {
   s_abort = false;
   for (int attempt = 1; attempt <= 2; attempt++) {
     if (c.source == SRC_AUTO && (s_stopLatched || actuator_override_active())) return;
-    if (!pressSwitch() || !waitAbortable(LIGHT_VERIFY_WAIT_MS)) {
+    if (!pressSwitch(want) || !waitAbortable(LIGHT_VERIFY_WAIT_MS)) {
       servoToRestAndRelease();
       Serial.println("[act] press aborted (STOP)");
       return;
@@ -183,6 +192,7 @@ static void ensureLight(const ActuatorCmd& c) {
       snprintf(d, sizeof d, "%s, attempt %d", c.source == SRC_AUTO ? "auto" : "manual", attempt);
       events_post(want ? EVT_LIGHT_ON : EVT_LIGHT_OFF, d, c.source == SRC_MANUAL ? c.by : nullptr, lat);
       Serial.printf("[act] light %s confirmed by LDR (latency %ld ms)\n", want ? "ON" : "OFF", (long)lat);
+      s_lastOkS = cloud_now();
       return;
     }
   }
@@ -191,6 +201,7 @@ static void ensureLight(const ActuatorCmd& c) {
   events_post(EVT_LIGHT_FAIL, d, c.source == SRC_MANUAL ? c.by : nullptr);
   Serial.printf("[act] LIGHT FAIL: %s\n", d);
   s_failWant = want;
+  s_lastFailS = cloud_now();
   s_failUntil = millis() + LIGHT_FAIL_COOLDOWN_MS;
 }
 
@@ -202,21 +213,37 @@ void actuatorTask(void*) {
   for (;;) {
     esp_task_wdt_reset();
     pollStopButton();
+    buzzer_set_muted(s_stopLatched);             // STOP (button or dashboard) silences the buzzer too
     if (s_stopEventPending) {
       s_stopEventPending = false;
-      if (s_stopLatched) servoToRestAndRelease();
-      Serial.printf("[act] STOP button -> auto %s\n", s_stopLatched ? "DISABLED" : "enabled");
-      events_post(EVT_MANUAL, s_stopLatched ? "stop: auto disabled" : "stop released: auto enabled",
+      const bool latched = s_stopLatched;
+      if (latched) servoToRestAndRelease();
+      Serial.printf("[act] STOP button -> %s\n", latched ? "EMERGENCY: light off, auto + buzzer disabled" : "released: back to normal");
+      events_post(EVT_MANUAL, latched ? "stop: light off, auto disabled" : "stop released: auto enabled",
                   "stop_button");
+#if STOP_TURNS_LIGHT_OFF
+      if (latched) {                             // turn the light off once (manual source ignores the latch)
+        ActuatorCmd off{};
+        off.source = SRC_MANUAL; off.action = ACT_SET_LIGHT; off.want_on = false;
+        strlcpy(off.by, "stop_button", sizeof off.by);
+        s_busy = true; ensureLight(off); s_busy = false;
+      }
+#endif
     }
     // short timeout so the STOP button is polled every 10 ms
     if (xQueueReceive(s_q, &c, pdMS_TO_TICKS(10)) != pdTRUE) continue;
 
+    s_busy = true;
     if (c.source == SRC_MANUAL) {
       ensureLight(c);
-    } else {
-      if (s_stopLatched || actuator_override_active()) continue;
+    } else if (!s_stopLatched && !actuator_override_active()) {
       ensureLight(c);
     }
+    s_busy = false;
   }
 }
+
+uint32_t actuator_presses() { return s_presses; }
+uint32_t actuator_last_fail_s() { return s_lastFailS; }
+uint32_t actuator_last_ok_s() { return s_lastOkS; }
+bool actuator_busy() { return s_busy; }

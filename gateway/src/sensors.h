@@ -10,6 +10,8 @@ float    sensors_temp_c();            // NAN if no valid read yet
 float    sensors_humidity();          // NAN if no valid read yet
 uint16_t sensors_read_ldr();          // fresh averaged read, normalised so that HIGHER = brighter
 bool     sensors_light_on();          // fresh LDR read > LDR_ON_THRESHOLD
+uint32_t sensors_dht_ok_ms();         // millis() of the last good DHT11 read (0 = never)
+uint32_t sensors_dht_fails();         // failed DHT11 reads since boot
 
 // sound: KY-037 raw ADC -> relative level. NOT calibrated dB (see sensors.cpp).
 uint8_t  sound_raw_to_db(uint16_t raw);

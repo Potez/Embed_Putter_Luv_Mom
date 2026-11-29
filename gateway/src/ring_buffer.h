@@ -20,6 +20,10 @@ struct Reading {
   bool     flame;
   bool     power_on;    // model output for this window (extra field, debug)
   bool     buffered;    // set when the reading was not delivered on the first try
+  uint8_t  sound_level; // 1 green / 2 yellow / 3 red (see SOUND_*_DB)
+  bool     stop;        // emergency STOP latched
+  bool     idle_off;    // no-motion timeout active (light forced off)
+  uint32_t idle_s;      // seconds since last motion / door activity
 };
 
 void   ring_init();

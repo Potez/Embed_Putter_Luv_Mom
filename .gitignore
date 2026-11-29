@@ -1,0 +1,5 @@
+# local test projects (Jeen)
+cam_test/
+secrets.h
+**/secrets.h
+cam_live/

@@ -114,3 +114,36 @@ python3 -c "import json;d=json.load(open('readings.json'));l=[r['server_ts']-r['
 - ป้อนเฉพาะ `person_count` (-1 ถ้ากล้องเงียบ > 2 s), `digital_do` (E18), `gray = 0` — **ไม่ป้อน LDR / DHT11** (LDR = leakage)
 - `alarm = flame` เป็น hard rule นอกโมเดล: `want_light = power_on && !alarm && !stop_latched && !manual_override`
 - reading มี `status`: `power_on ? "in_use" : "vacant"` (ตาม RoomSensePredictor.ino; dashboard คำนวณสถานะละเอียดเองจาก bookings)
+
+## 8. พฤติกรรมห้อง + ข้อมูลใหม่ที่ส่งขึ้น Firebase (2026-11-29)
+
+ค่าที่ต้องปรับตอนต่อบอร์ดจริงอยู่ใน `src/config.h` หัวข้อ `ROOM BEHAVIOUR` ทั้งหมด
+
+| พฤติกรรม | ทำงานยังไง | ค่าใน config.h |
+|---|---|---|
+| นับคนเข้า/ออก | E18_A (นอก) แล้ว E18_B (ใน) ภายใน 1.5 วิ = เข้า +1, กลับกัน = ออก −1, ไม่ติดลบ | `USE_E18`, `USE_E18_B`, `DOOR_PAIR_WINDOW_MS` |
+| คนเข้า → buzzer | ดัง 1 ที | `BUZZER_ENTER_MS` |
+| เสียง 3 ระดับ | ระดับ 1 เขียว < `SOUND_YELLOW_DB` ≤ ระดับ 2 เหลือง < `SOUND_RED_DB` ≤ ระดับ 3 แดง → buzzer 500 ms + event `noise_alarm` (ถ้ายังแดงอยู่ ดังซ้ำได้ทุก 30 วิ) | `SOUND_YELLOW_DB`, `SOUND_RED_DB`, `BUZZER_NOISE_MS`, `SOUND_ALARM_COOLDOWN_MS` |
+| เปิดไฟ | มีคน (ตัวนับประตู > 0 หรือกล้อง > 0 หรือโมเดลของ Flame บอกว่าใช้งาน) → servo กดเปิด ตรวจผลด้วย LDR | `SERVO_ON_ANGLE`, `LDR_ON_THRESHOLD` |
+| ไม่มีการเคลื่อนไหว 15 นาที | ไม่มี PIR และไม่มีใครผ่านประตู → servo ปิดไฟ (ปิดแค่ไฟ), รีเซ็ตจำนวนคนเป็น 0, event `no_motion`; มีการเคลื่อนไหวใหม่ → กลับมาทำงานปกติ | `NO_MOTION_OFF_MIN`, `SERVO_OFF_ANGLE` |
+| ปุ่ม STOP (G13) | กด → servo ปิดไฟ แล้วหยุดทุกอย่างอัตโนมัติ (ไม่เปิดไฟเอง, buzzer เงียบ, dashboard สั่งเปิดไฟไม่ได้); กดอีกครั้ง → กลับปกติ | `STOP_TURNS_LIGHT_OFF` |
+
+**ฟิลด์ใหม่ใน `rooms/{room}/live` และ `readings/{ts}`** (เพิ่มจาก schema v0.1, dashboard เดิมไม่สนใจ key ที่ไม่รู้จัก)
+
+| key | ค่า |
+|---|---|
+| `people_ir` | จำนวนคนจากตัวนับประตู (ตอนนี้เป็นตัวเลขจริงแล้ว ไม่ใช่ null) |
+| `sound_level` | 1 เขียว / 2 เหลือง / 3 แดง (สูงสุดในรอบ 10 วิ) |
+| `stop` | `true` = กดปุ่ม STOP อยู่ |
+| `idle_off` | `true` = ไม่มีการเคลื่อนไหวเกิน 15 นาที ไฟถูกปิดอยู่ |
+| `idle_s` | วินาทีตั้งแต่การเคลื่อนไหว/คนผ่านประตูครั้งล่าสุด |
+
+**event ใหม่** ใน `rooms/{room}/events`: `noise_alarm`, `no_motion` (เดิมมี `enter`/`exit` อยู่แล้ว ตอนนี้ส่งจริง)
+
+**สถานะทุก module** ใน `devices/gw-1/health/modules/{name}` อัปเดตทุก 30 วิ:
+```json
+{ "state": "ok | warn | fail | off", "msg": "ข้อความภาษาไทย", ...ค่าของ module }
+```
+module: `e18_a`, `e18_b`, `counter`, `pir`, `flame`, `sound`, `ldr`, `dht11`, `servo`, `buzzer`, `button`, `camera`, `wifi`
+
+`devices/node-A/health` ตอน `USE_REMOTE_NODE=0` จะรายงาน `online: true, local: true` (เซนเซอร์อยู่บน gw-1) เพื่อไม่ให้ worker แจ้ง offline หลอก

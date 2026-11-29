@@ -1,6 +1,7 @@
 #include "espnow_rx.h"
 #include "config.h"
 #include "firebase_client.h"   // events_post()
+#include "local_node.h"
 #include <WiFi.h>
 #include <esp_now.h>
 #include <esp_task_wdt.h>
@@ -122,7 +123,7 @@ void espnowTask(void*) {
       SenderStats* st = statsFor(PKT_NODE, p.node_id, it.mac);
       bool fresh = st && trackSeq(st, p.node_seq, it.rx_ms, it.rssi, it.mac);
       int16_t prevIr = s_state.last_people_ir;
-      const bool mine = p.node_id == NODE_NUM_ID;   // other rooms' nodes are ACKed but not used
+      const bool mine = USE_REMOTE_NODE && p.node_id == NODE_NUM_ID;   // other rooms' nodes are ACKed but not used
       if (fresh && mine) {
         s_state.node = p; s_state.node_ms = it.rx_ms; s_state.node_ever = true;
         if (p.door_do == 0) s_state.door_latch = true;
@@ -170,6 +171,9 @@ void espnow_take_sample(RxSnapshot* o) {
   s_state.pir_latch = false;
   s_state.sound_max = 0;
   xSemaphoreGive(s_mtx);
+#if !USE_REMOTE_NODE
+  local_node_fill(o);
+#endif
 }
 
 bool espnow_get_stats(uint8_t type, uint8_t id, SenderStats* out) {

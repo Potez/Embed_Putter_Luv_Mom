@@ -13,7 +13,8 @@
 #include <math.h>
 
 static const char* EVT_NAMES[] = {"enter", "exit", "light_on", "light_off", "light_fail",
-                                  "manual", "reboot", "reconnect", "backfill"};
+                                  "manual", "reboot", "reconnect", "backfill",
+                                  "noise_alarm", "no_motion"};
 
 // Result of one RTDB request. The cloud task must never stall on a request that can never succeed.
 enum DbResult : uint8_t {
@@ -141,7 +142,8 @@ static bool login() {
   HTTPClient http;
   String url = "https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=";
   url += FIREBASE_API_KEY;
-  if (!http.begin(tls, url)) return false;
+  if (!http.begin(tls, url)) { Serial.println("[cloud] sign-in: http.begin failed"); return false; }
+  Serial.println("[cloud] signing in ...");
   http.setTimeout(HTTP_TIMEOUT_MS);
   http.setConnectTimeout(HTTP_TIMEOUT_MS);
   http.addHeader("Content-Type", "application/json");
@@ -157,7 +159,11 @@ static bool login() {
   if (code == 200) {
     JsonDocument filter; filter["idToken"] = true;
     JsonDocument resp;
-    DeserializationError err = deserializeJson(resp, http.getStream(), DeserializationOption::Filter(filter));
+    // getString() de-chunks the body (getStream() would feed raw chunk-size lines to the parser)
+    const String raw = http.getString();
+    DeserializationError err = deserializeJson(resp, raw, DeserializationOption::Filter(filter));
+    if (err || !resp["idToken"].is<const char*>())
+      Serial.printf("[cloud] sign-in: HTTP 200 but no idToken (%s, %u bytes)\n", err.c_str(), raw.length());
     if (!err && resp["idToken"].is<const char*>()) {
       s_token = resp["idToken"].as<const char*>();
       s_tokenMs = millis();
@@ -248,6 +254,11 @@ static void readingFill(JsonObject d, const Reading& r) {
   d["status"] = r.power_on ? "in_use" : "vacant";   // optional in schema; from RoomSensePredictor.ino
   if (r.node_valid) d["node_seq"] = r.node_seq; else d["node_seq"] = nullptr;
   d["buffered"] = r.buffered;
+  // extra fields (Jeen, 2026-11-29) — not in schema v0.1 yet; dashboard ignores unknown keys
+  if (r.node_valid) d["sound_level"] = r.sound_level; else d["sound_level"] = nullptr;  // 1 green / 2 yellow / 3 red
+  d["stop"] = r.stop;                            // emergency STOP latched (button / dashboard)
+  d["idle_off"] = r.idle_off;                    // light turned off because nobody moved for NO_MOTION_OFF_MIN
+  d["idle_s"] = r.idle_s;                        // seconds since the last motion / door activity
 }
 
 static void eventJson(const Event& e, String& out) {
@@ -410,6 +421,15 @@ void cloudTask(void*) {
   for (;;) {
     esp_task_wdt_reset();
     vTaskDelay(pdMS_TO_TICKS(100));
+#if WIFI_DIAG
+    static uint32_t s_lastDiag = 0;            // cloud state every 10 s (debug)
+    if (millis() - s_lastDiag >= 10000) {
+      s_lastDiag = millis();
+      Serial.printf("[cloud-diag] wifi=%d time=%lu synced=%d token=%d backoff=%lu ring=%u heap=%lu\n",
+                    WiFi.status() == WL_CONNECTED, (unsigned long)time(nullptr), cloud_time_synced(),
+                    s_haveToken, (unsigned long)s_backoffMs, (unsigned)ring_depth(), (unsigned long)ESP.getFreeHeap());
+    }
+#endif
 
     if (WiFi.status() != WL_CONNECTED) {
       networkDown();

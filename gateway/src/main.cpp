@@ -19,6 +19,9 @@
 #include "sampler.h"
 #include "predictor_glue.h"
 #include "firebase_client.h"
+#include "local_node.h"
+#include "wifi_diag.h"
+#include "buzzer.h"
 
 static void setupWatchdog() {
   esp_task_wdt_config_t cfg = {};
@@ -52,11 +55,16 @@ void setup() {
   health_init();
   ring_init();
   sensors_init();
+  buzzer_init();
+  local_node_init();     // also starts the door counter
   actuator_init();
   sampler_init();
   cloud_init();
 
   // Wi-Fi first: ESP-NOW must run on the router's channel
+#if WIFI_DIAG
+  wifi_diag_connect();               // scan + verbose status; keeps retrying in background if it fails
+#else
   WiFi.mode(WIFI_STA);
   WiFi.setSleep(false);              // modem sleep makes ESP-NOW miss packets
   WiFi.setAutoReconnect(true);
@@ -65,6 +73,7 @@ void setup() {
   uint32_t t0 = millis();
   while (WiFi.status() != WL_CONNECTED && millis() - t0 < WIFI_CONNECT_WAIT_MS) { delay(250); Serial.print('.'); }
   Serial.println(WiFi.status() == WL_CONNECTED ? " ok" : " TIMEOUT (will keep retrying in background)");
+#endif
 
   configTime(0, 0, NTP_SERVER);      // UTC; ts = Unix seconds
   espnow_init();

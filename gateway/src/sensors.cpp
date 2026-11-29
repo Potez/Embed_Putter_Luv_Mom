@@ -9,6 +9,7 @@ static DHT s_dht(PIN_DHT11, DHT11);
 static SemaphoreHandle_t s_mtx = nullptr;     // ADC + cached values are used by 2 tasks
 static float s_temp = NAN, s_hum = NAN;
 static uint32_t s_lastDhtMs = 0;
+static volatile uint32_t s_dhtOkMs = 0, s_dhtFails = 0;
 
 #if MOCK_SENSORS
 static volatile bool s_mockLight = false;
@@ -44,7 +45,8 @@ void sensors_poll() {
   float t = s_dht.readTemperature();
 #endif
   xSemaphoreTake(s_mtx, portMAX_DELAY);
-  if (!isnan(t) && !isnan(h)) { s_temp = t; s_hum = h; }   // keep last good value on read errors
+  if (!isnan(t) && !isnan(h)) { s_temp = t; s_hum = h; s_dhtOkMs = now ? now : 1; }   // keep last good value on read errors
+  else s_dhtFails = s_dhtFails + 1;
   xSemaphoreGive(s_mtx);
 }
 
@@ -76,3 +78,6 @@ uint8_t sound_raw_to_db(uint16_t raw) {
   float db = 30.0f + rel * (70.0f / 40.1f);                // 30 .. 100
   return (uint8_t)constrain((int)lroundf(db), 30, 100);
 }
+
+uint32_t sensors_dht_ok_ms() { return s_dhtOkMs; }
+uint32_t sensors_dht_fails() { return s_dhtFails; }

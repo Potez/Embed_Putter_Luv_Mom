@@ -6,6 +6,8 @@
 enum EventType : uint8_t {
   EVT_ENTER, EVT_EXIT, EVT_LIGHT_ON, EVT_LIGHT_OFF, EVT_LIGHT_FAIL,
   EVT_MANUAL, EVT_REBOOT, EVT_RECONNECT, EVT_BACKFILL,
+  EVT_NOISE_ALARM,   // sound reached level 3 (red) -> buzzer
+  EVT_NO_MOTION,     // no motion for NO_MOTION_OFF_MIN -> light off, count reset
 };
 
 struct Event {
