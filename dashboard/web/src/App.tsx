@@ -49,11 +49,13 @@ function TopBar({ email }: { email: string }) {
   );
 }
 
-/** Critical fire alert: visible on every page + audible alarm until silenced. */
+/** Critical alert (fire, or noise level 3 like fire): visible on every page + audible alarm until silenced. */
 function FireBanner() {
   const rooms = useRoomList() ?? [];
   const lives = useLives(rooms.map((r) => r.id));
-  const burning = rooms.filter((r) => lives[r.id]?.flame);
+  const fire = rooms.filter((r) => lives[r.id]?.flame);
+  const loud = rooms.filter((r) => !lives[r.id]?.flame && lives[r.id]?.noise_alarm);
+  const burning = [...fire, ...loud];
   const [muted, setMuted] = useState(false);
   const audio = useRef<{ ctx: AudioContext; osc: OscillatorNode } | null>(null);
 
@@ -87,7 +89,8 @@ function FireBanner() {
   if (!burning.length) return null;
   return (
     <div className="fire-banner" role="alert">
-      <span>🔥 ตรวจพบไฟ: {burning.map((r) => r.name).join(", ")}</span>
+      {fire.length > 0 && <span>🔥 ตรวจพบไฟ: {fire.map((r) => r.name).join(", ")}</span>}
+      {loud.length > 0 && <span>🔊 เสียงดังมาก: {loud.map((r) => r.name).join(", ")}</span>}
       {burning.map((r) => <Link key={r.id} className="btn btn-sm" to={`/room/${r.id}`}>ดู {r.name}</Link>)}
       {!muted && <button className="btn btn-sm" onClick={() => setMuted(true)}>🔇 ปิดเสียง</button>}
     </div>

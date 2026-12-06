@@ -20,6 +20,10 @@
   --c-hum: #0891b2;
   --c-sound: #7c3aed;
   --c-grid: #e2e8f0;
+  --c-ldr: #ca8a04;
+  --c-light: #eab308;
+  --c-fan: #0891b2;
+  --c-pir: #16a34a;
 
   --radius: 14px;
   --shadow: 0 1px 2px rgba(15, 23, 42, .06), 0 4px 16px rgba(15, 23, 42, .05);
@@ -36,6 +40,7 @@
     --noshow: #fca5a5; --noshow-bg: #451616;
     --offline: #cbd5e1; --offline-bg: #283244;
     --c-people: #60a5fa; --c-temp: #fb923c; --c-hum: #22d3ee; --c-sound: #a78bfa; --c-grid: #26324a;
+    --c-ldr: #facc15; --c-light: #fde047; --c-fan: #22d3ee; --c-pir: #4ade80;
     --shadow: none;
     color-scheme: dark;
   }
@@ -209,3 +214,44 @@ th { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: upp
 .module.mod-fail { border-left-color: var(--noshow); background: var(--noshow-bg); }
 .module.mod-off { border-left-color: var(--border); opacity: .75; }
 .people-src { font-size: 12px; color: var(--muted); }
+
+/* ---------- gateway 2026-12-06: status tiles, controls, strips ---------- */
+.stats { display: grid; gap: 10px; grid-template-columns: repeat(auto-fill, minmax(min(100%, 170px), 1fr)); }
+.stats-stale { opacity: .55; }
+.stat { border: 1px solid var(--border); border-left-width: 5px; border-radius: 10px; padding: 10px 12px;
+        background: var(--surface); display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.stat-label { font-size: 13px; color: var(--muted); }
+.stat-value { font-size: 26px; font-weight: 700; line-height: 1.2; overflow-wrap: anywhere; }
+.stat-unit { font-size: 14px; font-weight: 500; color: var(--muted); margin-left: 4px; }
+.stat-sub { color: var(--muted); }
+.stat-ok { border-left-color: var(--free); }
+.stat-warn { border-left-color: var(--under); background: var(--under-bg); }
+.stat-bad { border-left-color: var(--noshow); background: var(--noshow-bg); }
+.stat-off { border-left-color: var(--border); }
+
+.fire-banner { background: var(--fire-bg); color: var(--fire); font-weight: 700; font-size: 18px;
+               border-radius: 10px; padding: 10px 14px; margin-bottom: 10px; animation: blink 1s steps(2, start) infinite; }
+@keyframes blink { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .fire-banner { animation: none; } }
+.empty-timer { background: var(--under-bg); color: var(--under); border-radius: 10px; padding: 8px 12px; margin-bottom: 10px; font-size: 14px; }
+.offline-note { color: var(--noshow); font-weight: 600; }
+
+.controls { flex-wrap: wrap; }
+.btn-emergency { background: var(--fire-bg); border-color: var(--fire-bg); color: var(--fire); font-weight: 700; }
+.btn-emergency:hover { background: var(--fire-bg); filter: brightness(1.1); }
+
+.snd-1 { background: var(--free-bg); color: var(--free); }
+.snd-2 { background: var(--under-bg); color: var(--under); }
+.snd-3 { background: var(--noshow-bg); color: var(--noshow); font-weight: 700; }
+
+.icons { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.chip { font-size: 12px; border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; color: var(--muted); white-space: nowrap; }
+.chip-on { color: var(--free); background: var(--free-bg); border-color: transparent; }
+.chip-warn { color: var(--under); background: var(--under-bg); border-color: transparent; }
+
+.strips { display: flex; flex-direction: column; gap: 4px; }
+.strip { display: grid; grid-template-columns: 72px 1fr; align-items: start; gap: 6px; }
+.strip-label { padding-top: 6px; color: var(--muted); }
+
+/* sensor working, but what it reports is an alarm (flame: fire seen) — badge stays "ปกติ" */
+.module.mod-alert { background: var(--noshow-bg); border-left-color: var(--noshow); }

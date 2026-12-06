@@ -9,7 +9,7 @@
 //   room-A: 4 people for ~4 min, then 1 person, then empty
 //   room-B: nobody inside, lights stuck on (light_fail)
 //   + gateway 2026-11-29 fields: sound_level 1/2/3 (room-A gets loud at 3:20-3:40 -> level 3 +
-//     noise_alarm), stop/idle_off/idle_s, and devices/gw-*/health/modules (room-B: DHT11 broken)
+//     noise_alarm), stop/mode/fan_on/cam_online/door_pass, and devices/gw-*/health/modules (room-B: DHT11 broken)
 import { ServerValue } from "firebase-admin/database";
 import type { ControlCommand, ModuleStatus, Reading, RoomEvent } from "@roomsense/shared";
 import { db } from "./fb.ts";
@@ -86,14 +86,13 @@ async function tick() {
     const lvl = levelOf(soundDb);
     if (lvl === 3 && !s.red) await event(roomId, { ts: nowSec(), type: "noise_alarm", detail: `level 3, ${soundDb} (>= 82)` });
     s.red = lvl === 3;
-    const idleS = Math.floor((Date.now() - s.lastMove) / 1000);
     const r: Reading = {
       room_id: roomId,
       ts: nowSec(),
       node_ts: nowSec(),
       people_ai: n,
       ai_conf: n ? +(0.8 + Math.random() * 0.15).toFixed(2) : +(0.9 + Math.random() * 0.08).toFixed(2),
-      people_ir: n,
+      people_ir: null,
       pir: n > 0,
       light_on: s.light,
       ldr: Math.round(s.light ? 800 + jitter(40) : 120 + jitter(20)),
@@ -102,8 +101,12 @@ async function tick() {
       sound_db: soundDb,
       sound_level: lvl,
       stop: s.stop,
-      idle_off: idleS >= 15 * 60,
-      idle_s: idleS,
+      fan_on: s.light,
+      cam_online: true,
+      door_pass: n > 0 && Math.random() < 0.2 ? 1 : 0,
+      mode: s.stop ? "paused" : "auto",
+      paused_left_s: 0,
+      empty_timer_s: null,
       flame: FIRE && roomId === "room-A" && elapsed > 30,
       node_seq: ++s.seq,
       buffered: false,
@@ -161,9 +164,13 @@ for (const roomId of ROOMS) {
     if (!c || c.done_ms) return;
     const s = state[roomId];
     if (c.cmd === "servo_stop") { s.override = s.light; s.stop = true; }
-    else { s.light = c.cmd === "light_on"; s.override = s.light; }
-    await event(roomId, { ts: nowSec(), type: c.cmd === "servo_stop" ? "manual" : c.cmd, detail: `manual: ${c.cmd}`, by: c.by });
-    await db.ref(`control/${roomId}/done_ms`).set(Date.now());
+    else if (c.cmd === "light_on" || c.cmd === "light_off") { s.light = c.cmd === "light_on"; s.override = s.light; }
+    const done = Date.now();
+    const lat = c.ts_ms ? done - c.ts_ms : null;
+    if (c.cmd === "light_on" || c.cmd === "light_off") await event(roomId, { ts: nowSec(), type: c.cmd, reason: "manual", by: c.by });
+    await event(roomId, { ts: nowSec(), type: "manual", detail: `cmd ${c.cmd}: ok`, by: c.by,
+      reason: c.cmd === "buzzer" ? "remote_buzzer" : c.cmd, ...(lat !== null ? { cmd_latency_ms: lat } : {}) });
+    await db.ref(`control/${roomId}`).update({ done_ms: done, result: "ok", cmd_latency_ms: lat });
     console.log(`[sim] ${roomId} executed ${c.cmd} from ${c.by}`);
   });
 }

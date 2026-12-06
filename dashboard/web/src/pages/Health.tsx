@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { onValue, ref } from "firebase/database";
-import { packetDelivery, sensorToCloudMs, stats, toMs, type Reading } from "@roomsense/shared";
+import { liveModules, packetDelivery, sensorToCloudMs, stats, toMs, type Reading } from "@roomsense/shared";
 import { db } from "../firebase.ts";
-import { useDevices, useEvents, useNow, useReadings, useRoomList, useValue } from "../hooks.ts";
+import { useDevices, useEvents, useLives, useNow, useReadings, useRoomList, useValue } from "../hooks.ts";
 import { ago, Card, downloadCsv, Empty, fmtDateTime, Loading, ModuleGrid, ModuleSummary } from "../ui.tsx";
 
 const WINDOWS = [{ m: 15, l: "15 นาที" }, { m: 60, l: "1 ชม." }, { m: 24 * 60, l: "24 ชม." }];
@@ -19,6 +19,7 @@ export default function Health() {
   const from = useMemo(() => Date.now() - win * 60_000, [win]);
   const devices = useDevices();
   const rooms = useRoomList();
+  const lives = useLives(rooms?.map((r) => r.id) ?? []);
   const worker = useValue<number>("worker/heartbeat_ms");
 
   if (!devices || !rooms) return <Loading />;
@@ -35,7 +36,7 @@ export default function Health() {
         {!devices.length ? <Empty>ยังไม่มีอุปกรณ์รายงานสถานะ</Empty> : (
           <div className="table-wrap">
             <table>
-              <thead><tr><th>อุปกรณ์</th><th>สถานะ</th><th>RSSI</th><th>Uptime</th><th>Heap ว่าง</th><th>Reboot / Reconnect</th><th>Buffer</th><th>เห็นล่าสุด</th></tr></thead>
+              <thead><tr><th>อุปกรณ์</th><th>สถานะ</th><th>RSSI</th><th>Uptime</th><th>Heap ว่าง</th><th>Reboot / Reconnect</th><th>Buffer</th><th title="packet จากกล้องที่ได้ / ที่ควรได้ (gateway นับจาก seq)">PDR กล้อง</th><th>เห็นล่าสุด</th></tr></thead>
               <tbody>
                 {devices.map((d) => {
                   const online = !!d.last_seen && now - toMs(d.last_seen) < 60_000;
@@ -43,7 +44,7 @@ export default function Health() {
                     <tr key={d.id}>
                       <td><strong>{d.id}</strong><div className="small muted">{d.kind}{d.room_id ? ` · ${d.room_id}` : ""}</div></td>
                       <td>{online ? <span className="badge st-free">🟢 Online</span> : <span className="badge st-offline">⚫ Offline</span>}</td>
-                      <td className="num">{d.rssi ?? "–"} dBm</td>
+                      <td className="num">{d.rssi ?? "–"}{d.rssi != null ? " dBm" : ""}</td>
                       <td className="num">{fmtUptime(d.uptime_s)}</td>
                       <td className="num">{d.heap_free ? `${Math.round(d.heap_free / 1024)} KB` : "–"}</td>
                       <td className="num">{d.reboots ?? 0} / {d.reconnects ?? 0}</td>
@@ -51,6 +52,7 @@ export default function Health() {
                         {d.buffer_depth ? `${d.buffer_depth} รอส่ง` : "–"}
                         {d.last_outage && <div className="muted">เน็ตหลุดล่าสุด {fmtDateTime(toMs(d.last_outage.from))}–{new Date(toMs(d.last_outage.to)).toLocaleTimeString("th-TH")} · ส่งย้อนหลัง {d.last_outage.backfilled}</div>}
                       </td>
+                      <td className="num">{typeof d.pdr === "number" ? `${(d.pdr * 100).toFixed(1)}%` : "–"}{typeof d.node_pdr === "number" && <div className="small muted">บอร์ดกล้อง {(d.node_pdr * 100).toFixed(1)}%</div>}</td>
                       <td className="small">{d.last_seen ? ago(toMs(d.last_seen), now) : "–"}</td>
                     </tr>
                   );
@@ -66,8 +68,8 @@ export default function Health() {
         return (
           <Card key={`mod-${d.id}`}
             title={<>โมดูลของ {d.id}{d.room_id ? ` · ${rooms.find((r) => r.id === d.room_id)?.name ?? d.room_id}` : ""}</>}
-            actions={<span className="small muted">{online ? "" : "⚫ offline — ค่าด้านล่างเป็นค่าล่าสุดที่ได้รับ · "}<ModuleSummary modules={d.modules} /></span>}>
-            <ModuleGrid modules={d.modules} />
+            actions={<span className="small muted">{online ? "" : "⚫ offline — ค่าด้านล่างเป็นค่าล่าสุดที่ได้รับ · "}<ModuleSummary modules={liveModules(d.modules, d.room_id ? lives[d.room_id] : undefined)} /></span>}>
+            <ModuleGrid modules={liveModules(d.modules, d.room_id ? lives[d.room_id] : undefined)} />
           </Card>
         );
       })}

@@ -26,7 +26,7 @@ db.ref("room_list").on("child_added", (room) => {
   watchedRooms.add(roomId);
   db.ref(`rooms/${roomId}/events`).orderByChild("ts").startAt(startSec).on("child_added", async (s) => {
     const e = s.val() as RoomEvent & { count?: number; from?: number; to?: number };
-    if (e.type === "light_fail") noteLightFail(roomId, e.ts);
+    if (e.type === "light_fail" || e.type === "light_off_fail") noteLightFail(roomId, e.ts);   // relay switched, LDR did not follow
     if (e.type === "backfill") {
       await noteBackfill(roomId, e.count ?? 0, e.from, e.to);
       if (e.from && e.to) await aggregateRange(roomId, e.from, e.to);

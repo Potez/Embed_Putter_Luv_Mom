@@ -47,7 +47,7 @@ export const CHANNELS: Record<AlertType, Channel[]> = {
   light_fail: ["telegram", "discord"],
   offline: ["telegram", "discord"],
   temp_high: [],
-  noise_high: [],
+  noise_high: ["discord"],   // 2026-12-07: noise level 3 (noise_alarm) also to Discord
   recovered: [],
   module_fail: ["telegram", "discord"],
 };
@@ -106,22 +106,22 @@ export function conditions(s: Snapshot, t: Thresholds = DEFAULTS): Condition[] {
     const lf = s.lightFailEvents?.[room.id];
     if (lf && now - lf < t.DEDUPE_MIN * min) {
       out.push({ key: `light_fail_evt:${room.id}`, type: "light_fail", severity: "medium", roomId: room.id, holdMs: 0,
-        message: `${room.name} servo กดแล้วแต่ LDR ไม่เปลี่ยน (ลองซ้ำแล้ว)`, value: `LDR ${live.ldr ?? "-"}` });
+        message: `${room.name} สั่งเปิด/ปิดไฟแล้วแต่ LDR ไม่เปลี่ยน (ลองซ้ำแล้ว)`, value: `LDR ${live.ldr ?? "-"}` });
     }
 
-    if (live.temp_c !== undefined && live.temp_c > t.TEMP_HIGH_C) {
+    if (live.temp_c != null && live.temp_c > t.TEMP_HIGH_C) {
       out.push({ key: `temp_high:${room.id}`, type: "temp_high", severity: "low", roomId: room.id, holdMs: 0,
         message: `${room.name} อุณหภูมิสูงผิดปกติ`, value: `${live.temp_c.toFixed(1)} °C` });
     }
 
-    if (live.sound_level !== undefined) {
+    if (live.sound_level != null) {
       // the gateway decides the level itself (and beeps the buzzer at level 3): alert at once
-      if (live.sound_level === 3) {
+      if (live.sound_level === 3 || live.noise_alarm === true) {
         out.push({ key: `noise_high:${room.id}`, type: "noise_high", severity: "medium", roomId: room.id, holdMs: 0,
           message: `${room.name} เสียงดังมาก (ระดับ 3) ลำโพงในห้องเตือนแล้ว`,
-          value: live.sound_db !== undefined ? `ระดับ 3 · ${Math.round(live.sound_db)}` : "ระดับ 3" });
+          value: live.sound_db != null ? `ระดับ 3 · ${Math.round(live.sound_db)}` : "ระดับ 3" });
       }
-    } else if (live.sound_db !== undefined && live.sound_db > t.NOISE_HIGH_DB) {
+    } else if (live.sound_db != null && live.sound_db > t.NOISE_HIGH_DB) {
       out.push({ key: `noise_high:${room.id}`, type: "noise_high", severity: "low", roomId: room.id,
         holdMs: t.NOISE_MIN * min,
         message: `${room.name} เสียงดังเกินเกณฑ์นานกว่า ${t.NOISE_MIN} นาที`, value: `${Math.round(live.sound_db)} dB` });

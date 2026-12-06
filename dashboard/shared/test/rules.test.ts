@@ -161,9 +161,13 @@ describe("room issues", () => {
   it("offline room -> only the offline issue", () => {
     expect(roomIssues(live({ ts: sec(5), sound_level: 3 }), mods(), NOW).map((x) => x.level)).toEqual(["high"]);
   });
-  it("idle_off is shown as info", () => {
-    expect(roomIssues(live({ idle_off: true }), undefined, NOW)).toEqual([
-      { level: "info", text: "💤 ไม่มีการเคลื่อนไหวเกิน 15 นาที — ปิดไฟแล้ว" },
-    ]);
+  it("paused from the web is shown as info, camera offline as low", () => {
+    const i = roomIssues(live({ mode: "paused", paused_left_s: 120, cam_online: false }), undefined, NOW);
+    expect(i.map((x) => x.level)).toEqual(["info", "low"]);
+    expect(i[0].text).toContain("120");
+  });
+  it("cut-off button wins over the paused note", () => {
+    const i = roomIssues(live({ stop: true, mode: "paused", paused_left_s: 50 }), undefined, NOW);
+    expect(i.map((x) => x.level)).toEqual(["high"]);
   });
 });

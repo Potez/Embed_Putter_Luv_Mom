@@ -9,3 +9,6 @@ deploy/mosquitto/passwd
 *.crt
 .DS_Store
 *-debug.log
+# Firebase Admin key for the worker (never commit)
+service-account*.json
+*firebase-adminsdk*.json

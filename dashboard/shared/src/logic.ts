@@ -25,6 +25,18 @@ export function peopleOf(r: Reading | null | undefined): number {
   return Math.max(0, r.people_ai ?? r.people_ir ?? 0);
 }
 
+/** Number for display: null / undefined / NaN -> "–" (never show a missing value as 0). */
+export function dash(v: number | null | undefined, digits = 0): string {
+  return v === null || v === undefined || !Number.isFinite(v) ? "–" : v.toFixed(digits);
+}
+
+/** Seconds since the latest reading reached Firebase (server_ts), falling back to the gateway ts. */
+export function liveAgeSec(r: Reading | null | undefined, nowMs: number): number | null {
+  if (!r) return null;
+  const t = r.server_ts ? r.server_ts : toMs(r.ts);
+  return t ? Math.max(0, Math.round((nowMs - t) / 1000)) : null;
+}
+
 export function isOccupied(r: Reading | null | undefined): boolean {
   return !!r && (peopleOf(r) > 0 || r.pir === true);
 }
@@ -34,7 +46,7 @@ export function isOffline(r: Reading | null | undefined, nowMs: number, offlineS
 }
 
 export type SoundLevel = "quiet" | "talk" | "loud";
-export function soundLevel(db: number | undefined): SoundLevel | null {
+export function soundLevel(db: number | undefined | null): SoundLevel | null {
   if (db === undefined || db === null) return null;
   return db < 45 ? "quiet" : db < 65 ? "talk" : "loud";
 }
@@ -58,11 +70,13 @@ export const MODULES: Record<string, { label: string; icon: string }> = {
   ldr:     { label: "LDR วัดแสง", icon: "💡" },
   dht11:   { label: "DHT11 อุณหภูมิ/ความชื้น", icon: "🌡️" },
   servo:   { label: "Servo กดสวิตช์ไฟ", icon: "🦾" },
+  relay_light: { label: "Relay ไฟ LED (G13)", icon: "💡" },
+  relay_fan:   { label: "Relay พัดลม (G25)", icon: "🌀" },
   buzzer:  { label: "ลำโพง (buzzer)", icon: "🔔" },
-  button:  { label: "ปุ่ม STOP", icon: "⏹" },
+  button:  { label: "ปุ่มตัดไฟ (G32)", icon: "⏹" },
   camera:  { label: "กล้อง AI", icon: "📷" },
   wifi:    { label: "Wi-Fi", icon: "📶" },
-  sensors: { label: "เซนเซอร์ (node)", icon: "📡" },
+  sensors: { label: "บอร์ดกล้อง (UART: AI + DHT22)", icon: "🔌" },
 };
 export const moduleLabel = (name: string) => MODULES[name]?.label ?? name;
 export const moduleIcon = (name: string) => MODULES[name]?.icon ?? "•";
@@ -72,6 +86,25 @@ const MODULE_ORDER = Object.keys(MODULES);
 export function moduleList(mods: Record<string, ModuleStatus> | undefined): [string, ModuleStatus][] {
   const rank = (n: string) => { const i = MODULE_ORDER.indexOf(n); return i < 0 ? 999 : i; };
   return Object.entries(mods ?? {}).sort((a, b) => rank(a[0]) - rank(b[0]) || a[0].localeCompare(b[0]));
+}
+
+/**
+ * Modules as the gateway last reported them (every 30 s), with the real-time `live` reading applied on
+ * top: a fire shows on the flame card at the same moment as the red banner (live.flame is pushed at once).
+ */
+export function liveModules(
+  mods: Record<string, ModuleStatus> | undefined,
+  live: Reading | null | undefined,
+): Record<string, ModuleStatus> | undefined {
+  if (!mods || !live) return mods;
+  const out = { ...mods };
+  // The sensor is WORKING when it sees a fire: keep its state (ok, like the gateway reports it) and only
+  // change the text + mark the card with `alert` (red card, badge stays "ปกติ").
+  if (live.flame === true)
+    out.flame = { ...(mods.flame ?? { state: "ok" }), msg: "🔥 ตรวจพบไฟ!", fire_raw: true, alert: true };
+  else if (live.flame === false && mods.flame?.fire_raw === true)
+    out.flame = { ...mods.flame, msg: "ไม่พบไฟ", fire_raw: false, alert: false };
+  return out;
 }
 
 export function moduleCounts(mods: Record<string, ModuleStatus> | undefined): Record<ModuleState, number> {
@@ -106,18 +139,22 @@ export function roomIssues(
     return out; // stale data: the rest is unknown
   }
   const r = live!;
-  if (r.stop) out.push({ level: "high", text: "⏹ กดปุ่ม STOP อยู่ — ปิดไฟและหยุดระบบอัตโนมัติ" });
+  if (r.stop) out.push({ level: "high", text: "⛔ ตัดไฟฉุกเฉิน (ปุ่ม G32) — ปิดไฟ + พัดลม และพักระบบอัตโนมัติ" });
+  else if (r.mode === "paused") out.push({ level: "info", text: `⏸ หยุดอัตโนมัติ (ตัดไฟฉุกเฉินจากเว็บ) อีก ${r.paused_left_s ?? "–"} วินาที` });
+  if (r.cam_online === false && r.node_online === false) out.push({ level: "low", text: "📷 กล้อง + บอร์ดกล้อง offline — ใช้ PIR อย่างเดียว" });
+  else if (r.cam_online === false && r.node_online === true) out.push({ level: "info", text: "📷 YOLO offline — ใช้ AI บนบอร์ดกล้อง (มี/ไม่มีคน)" });
+  else if (r.cam_online === false && r.node_online === undefined) out.push({ level: "low", text: "📷 กล้อง offline — ใช้ PIR อย่างเดียว" });
   const nl = noiseLevel(r, t);
-  if (nl === 3) out.push({ level: "high", text: "🔴 เสียงดังมาก (ระดับ 3) — ลำโพงเตือนแล้ว" });
+  if (r.noise_alarm || nl === 3) out.push({ level: "high", text: "🔊 เสียงดังมาก (ระดับ 3) — ลำโพงในห้องกำลังเตือน" });
   else if (nl === 2) out.push({ level: "medium", text: "🟡 เสียงเริ่มดัง (ระดับ 2)" });
   for (const [name, m] of moduleList(modules)) {
-    if (m.state === "fail") out.push({ level: "medium", text: `${moduleIcon(name)} ${moduleLabel(name)}: ${m.msg}` });
+    if (m.state === "fail")
+      out.push({ level: "medium", text: `${moduleIcon(name)} ${moduleLabel(name)}: ${m.msg}` });
   }
   for (const [name, m] of moduleList(modules)) {
     if (m.state === "warn" && !(name === "sound" && nl) && !(name === "button" && r.stop) && !(name === "servo" && r.stop))
       out.push({ level: "low", text: `${moduleIcon(name)} ${moduleLabel(name)}: ${m.msg}` });
   }
-  if (r.idle_off) out.push({ level: "info", text: "💤 ไม่มีการเคลื่อนไหวเกิน 15 นาที — ปิดไฟแล้ว" });
   return out;
 }
 

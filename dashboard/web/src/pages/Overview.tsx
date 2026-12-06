@@ -1,10 +1,10 @@
 import { Link } from "react-router-dom";
 import {
-  peopleOf, roomStatus, toMs, isOffline, noiseLevel, roomIssues, gatewayForRoom,
+  peopleOf, roomStatus, toMs, isOffline, noiseLevel, roomIssues, gatewayForRoom, dash, liveModules,
   type DeviceHealth, type Reading, type RoomMeta, type RoomStatus,
 } from "@roomsense/shared";
 import { useDevices, useLives, useNow, useRoomList, type WithId } from "../hooks.ts";
-import { ago, Loading, STATUS, StatusBadge, NoiseMeter, IssueList, ModuleSummary } from "../ui.tsx";
+import { ago, Loading, STATUS, StatusBadge, NoiseMeter, IssueList, ModuleSummary, SoundBadge } from "../ui.tsx";
 
 export default function Overview() {
   const now = useNow(1000);
@@ -52,7 +52,8 @@ function RoomCard({ room, live, status, now, gateway }: {
   const people = peopleOf(live);
   const stale = isOffline(live, now);
   const noise = noiseLevel(live);
-  const issues = roomIssues(live, gateway?.modules, now);
+  const mods = liveModules(gateway?.modules, live);
+  const issues = roomIssues(live, mods, now);
   const src = live?.people_ai !== undefined && live?.people_ai !== null ? "กล้อง AI"
     : live?.people_ir !== undefined && live?.people_ir !== null ? "ตัวนับที่ประตู" : null;
 
@@ -67,7 +68,7 @@ function RoomCard({ room, live, status, now, gateway }: {
       </div>
 
       <div className="people" title="จำนวนคนจริง (AI) / ความจุห้อง">
-        <span className="now num">{live ? people : "–"}</span>
+        <span className="now num">{live && (live.people_ai ?? live.people_ir) != null ? people : "–"}</span>
         <span className="of num">/ {room.capacity}</span>
         <span className="unit">คน (จริง / ความจุ)</span>
       </div>
@@ -75,14 +76,23 @@ function RoomCard({ room, live, status, now, gateway }: {
 
       <IssueList issues={issues} max={4} />
 
+      <div className="icons" aria-label="สถานะย่อ">
+        <span className={`chip ${live?.fan_on ? "chip-on" : ""}`} title="พัดลม">🌀 {live?.fan_on === undefined ? "–" : live.fan_on ? "เปิด" : "ปิด"}</span>
+        <span className={`chip ${live?.cam_online ? "chip-on" : live?.cam_online === false ? "chip-warn" : ""}`} title="กล้อง AI">
+          📷 {live?.cam_online === undefined ? "–" : live.cam_online ? "online" : "offline"}
+        </span>
+        <SoundBadge level={noise} />
+      </div>
+
       <div className="facts">
-        <div>{live?.light_on ? "💡 ไฟเปิด" : "🌑 ไฟปิด"}<span className="muted">LDR {live?.ldr ?? "–"}</span></div>
-        <div>🌡️ {live?.temp_c?.toFixed(1) ?? "–"}°C · 💧 {live?.humidity ?? "–"}%</div>
-        <div>{live?.pir ? "🚶 PIR ตรวจพบ" : "· PIR ไม่พบ"}</div>
-        <div>{live?.stop ? "⏹ STOP อยู่" : live?.idle_off ? "💤 ปิดไฟ (ไม่มีคนขยับ)" : "⚙️ อัตโนมัติ"}</div>
+        <div>{live?.light_on ? "💡 ไฟเปิด" : "🌑 ไฟปิด"}<span className="muted">LDR {dash(live?.ldr)}</span></div>
+        <div>🌡️ {dash(live?.temp_c, 1)}°C · 💧 {dash(live?.humidity)}%</div>
+        <div>{live?.pir == null ? "🚶 PIR –" : live.pir ? "🚶 PIR ตรวจพบ" : "· PIR ไม่พบ"}</div>
+        <div>🚪 ผ่านประตู {dash(live?.door_pass)}</div>
+        <div>{live?.stop ? "⛔ ตัดไฟฉุกเฉิน" : live?.mode === "paused" ? `⏸ พักอัตโนมัติ ${dash(live.paused_left_s)} วิ` : live?.mode ? "⚙️ อัตโนมัติ" : "⚙️ –"}</div>
       </div>
       <NoiseMeter level={noise} db={live?.sound_db} />
-      <ModuleSummary modules={gateway?.modules} />
+      <ModuleSummary modules={mods} />
 
       <div className="updated" style={stale ? { color: "var(--noshow)" } : undefined}>
         {live ? `อัปเดตล่าสุด ${ago(toMs(live.ts), now)}` : "ยังไม่เคยได้รับข้อมูล"}

@@ -104,3 +104,37 @@ staff accounts cannot forge readings or alerts (verified against the emulator).
 Names: `e18_a e18_b counter pir flame sound ldr dht11 servo buzzer button camera wifi`.
 
 `devices/node-A/health` has `local: true` and is always online while the gateway reads the sensors itself (`USE_REMOTE_NODE=0`).
+
+## Additions 2026-12-06 (gateway logic v2 — firmware `docs/DASHBOARD_CHANGES.md`, `docs/LOGIC.md`)
+
+Light + fan switch together. Camera online: ON when `people_ai ≥ 1`; `people_ai = 0` for 30 s then PIR = 0 → OFF.
+Camera offline (> 30 s): PIR only. The door sensor (E18) only beeps and is counted — it never switches the light.
+Missing values are `null` (never 0).
+
+**Reading** (`live`, `readings/{ts}`) — new / changed:
+
+| field | type | meaning |
+|---|---|---|
+| `cam_online` | bool | camera packet within 30 s |
+| `door_pass` | int | door passes in this 10 s window |
+| `mode` | `"auto"` \| `"paused"` | automation paused (button G32 or a dashboard command, 10 min) |
+| `paused_left_s` | int | seconds left in the pause (0 in auto) |
+| `fan_on` | bool | fan relay (follows the light) |
+| `empty_timer_s` | int \| null | camera sees nobody: seconds until the PIR check (null = not timing) |
+| `people_ir` | null | no counter any more |
+| `pir`, `ldr`, `temp_c`, `humidity`, `sound_db`, `sound_level`, `node_seq` | … \| null | null when not readable |
+
+Removed: `idle_off`, `idle_s`.
+
+**control/{roomId}**: `ts_ms` is written as `serverTimestamp()`. New cmd `buzzer` with optional `duration_ms`
+(default 1000, 50–3000, at most every 5 s, no pause, no relays). The gateway adds `result`
+(`ok` · `rate_limited` · `too_old` · `unknown_cmd` · `refused_fire` · `busy`) and `cmd_latency_ms = done_ms − ts_ms`.
+`servo_stop` = "ตัดไฟฉุกเฉิน" (relays off now + pause 10 min). The dashboard no longer pushes its own `manual`
+event — the gateway writes one per command (`reason` = `remote_buzzer` or the cmd name, plus `cmd_latency_ms`).
+
+**Events**: new `light_off_fail` (still bright after 2 OFF tries). `light_on.latency_ms` = first `people_ai ≥ 1`
+(camera offline: PIR) → LDR confirmed. `light_on/off.reason`: `camera`, `camera_empty`, `pir`, `pir_empty`,
+`manual`, `fire`. `manual.reason`: `emergency_stop`, `resume_auto` (button), `remote_buzzer`, `light_on`,
+`light_off`, `servo_stop` (web). No more `no_motion`.
+
+**devices/gw-1/health**: new `pdr` (camera packets received / expected, 0..1, null = no camera packet yet).
