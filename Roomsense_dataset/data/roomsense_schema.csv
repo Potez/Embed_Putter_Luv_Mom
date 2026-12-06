@@ -1,0 +1,24 @@
+﻿sensor,model,gpio,signal,raw_value_type (firmware),raw_range,firebase_field,json_type,unit,value_range,null_when,display (dashboard),example
+Door beam A (outside),E18-D80NK,G25,digital active-low,bool,LOW=blocked / HIGH=clear,(used for people_ir),-,-,-,-,module e18_a: ok / warn (blocked >30 s),LOW
+Door beam B (inside),E18-D80NK,G36,digital active-low (10k pull-up),bool,LOW=blocked / HIGH=clear,(used for people_ir),-,-,-,-,module e18_b: ok / warn,HIGH
+People counter (A+B),2x E18-D80NK,G25+G36,"A->B = enter, B->A = exit",int16_t,"0..32767, -1 = off",people_ir,integer | null,people,0..n,counter disabled (USE_E18_B=0),large people number + 'from door beams',3
+Camera people count,OV7670 + YOLO/TFLite,board 2,ESP-NOW CamPacket,int8_t,"0..127, -1 = no data",people_ai,integer | null,people,0..n,camera offline / no data,large people number + 'from camera',1
+Camera confidence,OV7670 + AI,board 2,ESP-NOW CamPacket,uint8_t,"0..100, 255 = none",ai_conf,number(2 decimals) | null,fraction,0.00..1.00,camera offline,shown next to the camera count,0.87
+Motion,HC-SR501 PIR,G26,digital HIGH = motion,bool,0 / 1,pir,boolean | null,-,true / false,local node not ready,module pir: ok / warn (HIGH constantly),true
+Noise level (relative),KY-037 (AO),G34 (ADC1),analog peak over 20 ms,uint16_t raw -> uint8_t,raw 0..4095 -> 30..100,sound_db,integer | null,relative dB (not real dB),30..100,local node not ready,noise meter,65
+Noise level (3 steps),KY-037,G34,computed from sound_db,uint8_t,1 / 2 / 3,sound_level,integer | null,level,"1=green (<72), 2=yellow (>=72), 3=red (>=82; buzzer 500 ms)",local node not ready,green/yellow/red noise bar,2
+Light (LDR),KY-018 LDR,G35 (ADC1),"analog, 8 samples averaged",uint16_t,0..4095,ldr,integer,raw ADC,0..4095,-,raw value on the module card,2100
+Light state,KY-018 LDR,G35,ldr > LDR_ON_THRESHOLD (1500),bool,0 / 1,light_on,boolean,-,true / false,-,Light on / Light off,true
+Temperature,DHT11,G33,1-wire digital (read every >=2 s),float,"0..50, NaN = read failed",temp_c,number(1 decimal) | null,°C,0.0..50.0,DHT read failed,temperature card,27.5
+Humidity,DHT11,G33,1-wire digital,float,"20..90, NaN = read failed",humidity,integer | null,%RH,20..90,DHT read failed,humidity card,64
+Flame,IR flame sensor (DO),G27,digital active-low (LOW = fire),bool,0 / 1,flame,boolean (always present),-,true / false,forced false while USE_FLAME=0,red alert when there is fire,false
+Servo (light switch),SG90,G32,PWM,int (angle),0..180 (ON 60 / OFF 60 / REST 0),(health: modules.servo),object,degrees,state ok|warn|fail|off,-,module servo: presses / last fail,-
+Buzzer,active buzzer,G14,digital/PWM HIGH = on,bool,0 / 1,(health: modules.buzzer),object,-,"enter beep 200 ms, noise 500 ms",-,module buzzer: beep count,-
+Button (STOP / mute),push button to GND,G13,"INPUT_PULLUP, LOW = pressed",bool,0 / 1,stop,boolean,-,true / false,-,STOP badge on the room card,false
+Room status,(computed),-,people_ir>=1 or people_ai>=1,string,-,status,string,-,in_use / vacant,-,In use / Vacant,in_use
+No-motion timer,PIR + door beams,-,seconds since last motion,uint32_t,0..,idle_s,integer,seconds,0..,-,No motion for X min,312
+Idle light-off,(computed),-,idle_s >= 15 min,bool,0 / 1,idle_off,boolean,-,true / false,-,Light off: no one in the room,false
+Camera-empty timer,(computed),-,countdown to light off,int32_t,-1 = not running,empty_timer_s,integer | null,seconds,0..600,timer not running,countdown,-
+Gateway timestamp,ESP32 + NTP,-,Unix time,uint32_t,-,ts,integer,Unix s,-,-,Last updated,1796330111
+Server timestamp,Firebase,-,{.sv: timestamp},-,-,server_ts,integer,Unix ms,-,-,(internal),1796330111234
+Buffered flag,ring buffer,-,sent late after a Wi-Fi drop,bool,0 / 1,buffered,boolean,-,true / false,-,(internal),false
