@@ -1,6 +1,6 @@
 import {
   activeConditions, conditions, CHANNELS, DEFAULTS, toMs,
-  type Alert, type Booking, type Condition, type DeviceHealth, type Reading, type RoomMeta, type Snapshot,
+  type Alert, type Condition, type DeviceHealth, type Reading, type RoomMeta, type Snapshot,
 } from "@roomsense/shared";
 import { db } from "./fb.ts";
 import { formatAlert, sendEmail, sendTelegram } from "./notify.ts";
@@ -10,7 +10,6 @@ export const cache = {
   meta: {} as Record<string, RoomMeta>,
   live: {} as Record<string, Reading>,
   devices: {} as Record<string, DeviceHealth>,
-  bookings: {} as Record<string, Booking>,
   lightFail: {} as Record<string, number>,
 };
 
@@ -31,10 +30,6 @@ export function startListeners() {
   db.ref("devices").on("value", (s) => {
     const v = (s.val() ?? {}) as Record<string, { health?: DeviceHealth }>;
     cache.devices = Object.fromEntries(Object.entries(v).filter(([, d]) => d.health).map(([k, d]) => [k, d.health!]));
-  });
-  const dayAgo = Date.now() - 86_400_000;
-  db.ref("bookings").orderByChild("end_ms").startAt(dayAgo).on("value", (s) => {
-    cache.bookings = (s.val() ?? {}) as Record<string, Booking>;
   });
 }
 
@@ -65,7 +60,6 @@ function snapshot(now: number): Snapshot {
     nowMs: now,
     rooms: Object.entries(cache.meta).map(([id, m]) => ({ id, name: m.name, live: cache.live[id] ?? null })),
     devices: Object.entries(cache.devices).map(([id, d]) => ({ id, kind: d.kind, room_id: d.room_id, last_seen: d.last_seen, modules: d.modules })),
-    bookings: Object.entries(cache.bookings).map(([id, b]) => ({ ...b, id })),
     since,
     lightFailEvents: cache.lightFail,
   };

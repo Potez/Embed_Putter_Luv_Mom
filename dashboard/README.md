@@ -5,8 +5,8 @@ This repo is the **dashboard + backend** part (Cho). Firmware lives elsewhere.
 
 ```
 shared/   types + pure logic (room status, alert rules, metrics) — unit tested
-web/      React dashboard: Overview · Room detail · Bookings · Reports · Alerts · System health
-worker/   Node service: alert engine → Telegram/Email, booking results, hourly report stats
+web/      React dashboard: Overview · Room detail · Reports · Alerts · System health
+worker/   Node service: alert engine → Telegram/Email, hourly report stats
           + sim.ts (fake gateway) + seed.ts (demo data)
 docs/firebase-schema.md   data contract for the gateway team — read this, Jeen
 database.rules.json       RTDB security rules
@@ -21,8 +21,8 @@ cd dashboard
 npm install
 cp .env.example .env               # defaults already point at the emulators
 npm run emulators                  # terminal 1 — Auth + RTDB emulators (UI: http://localhost:4000)
-npm run seed -- --history          # once — rooms, users, bookings, 7 days of fake history
-npm run worker                     # terminal 2 — alerts / booking results / stats
+npm run seed -- --history          # once — rooms, users, 7 days of fake history
+npm run worker                     # terminal 2 — alerts / stats
 npm run sim                        # terminal 3 — fake gateway (try: -- --fire  or  -- --outage)
 npm run dev                        # terminal 4 — http://localhost:5173
 ```
@@ -51,8 +51,6 @@ open `https://api.telegram.org/bot<token>/getUpdates` to read the `chat.id`.
 | Event | Level | Condition | Channels |
 |---|---|---|---|
 | 🔥 Fire | critical | flame = true | web (banner + siren) + Telegram + Email, re-sent every 1 min |
-| 🔴 No-show | high | 15 min after booking start, nobody | web + Telegram |
-| 🟡 Underused | medium | people < 50% of booked for 15 min | web |
 | 💡 Light fail | medium | gateway `light_fail` event, or light on + empty for 10 min | web + Telegram |
 | ⚫ Offline | high | no data for 60 s (one alert per outage) | web + Telegram |
 | 🌡️ Temp | low | > 30 °C | web |

@@ -60,32 +60,11 @@ export interface ControlCommand {
   done_ms?: number;         // gateway sets when executed
 }
 
-/** bookings/{bookingId} */
-export interface Booking {
-  room_id: string;
-  booked_by: string;
-  title?: string;
-  expected: number;
-  start_ms: number;
-  end_ms: number;
-  created_by?: string;
-  created_ms?: number;
-  result?: BookingResult;   // written by worker after the booking ends
-}
-
-export interface BookingResult {
-  peak: number;
-  avg: number;              // avg people across the booking
-  util_pct: number;         // avg / expected * 100
-  no_show: boolean;
-  computed_ms: number;
-}
-
 export type Severity = "critical" | "high" | "medium" | "low" | "info";
 
 /** alerts/{alertId} */
 export interface Alert {
-  key: string;              // dedupe key, e.g. "no_show:-Nbk123"
+  key: string;              // dedupe key, e.g. "light_fail:room-A"
   type: AlertType;
   severity: Severity;
   room_id: string | null;
@@ -99,7 +78,7 @@ export interface Alert {
 }
 
 export type AlertType =
-  | "fire" | "no_show" | "underused" | "light_fail" | "offline"
+  | "fire" | "light_fail" | "offline"
   | "temp_high" | "noise_high" | "recovered"
   | "module_fail";          // a sensor / actuator on a gateway reports state "fail"
 

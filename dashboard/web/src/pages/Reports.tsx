@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { get, orderByKey, query, ref, startAt } from "firebase/database";
-import { BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer, Legend } from "recharts";
+import { BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer } from "recharts";
 import { hourKey, type HourStat } from "@roomsense/shared";
 import { db } from "../firebase.ts";
-import { useBookings, useRoomList } from "../hooks.ts";
-import { Card, chartColor, downloadCsv, Empty, fmtDate, fmtDateTime, Loading } from "../ui.tsx";
+import { useRoomList } from "../hooks.ts";
+import { Card, chartColor, downloadCsv, Empty, fmtDate, Loading } from "../ui.tsx";
 
 const DOW = ["อา", "จ", "อ", "พ", "พฤ", "ศ", "ส"];
 const dayKey = (ms: number) => new Date(ms).toLocaleDateString("sv-SE");
@@ -14,7 +14,6 @@ export default function Reports() {
   const [roomFilter, setRoomFilter] = useState("");
   const from = useMemo(() => { const d = new Date(); d.setHours(0, 0, 0, 0); return d.getTime() - (days - 1) * 86_400_000; }, [days]);
   const rooms = useRoomList();
-  const bookings = useBookings(from, Date.now());
   const [stats, setStats] = useState<Record<string, HourStat[]> | undefined>();
 
   useEffect(() => {
@@ -26,33 +25,29 @@ export default function Reports() {
     })).then((e) => setStats(Object.fromEntries(e)));
   }, [rooms, from]);
 
-  const ended = (bookings ?? []).filter((b) => b.result && (!roomFilter || b.room_id === roomFilter));
   const hours = useMemo(
     () => Object.entries(stats ?? {}).filter(([id]) => !roomFilter || id === roomFilter).flatMap(([, h]) => h),
     [stats, roomFilter],
   );
 
   const daily = useMemo(() => {
-    const m = new Map<string, { day: string; util: number[]; noShow: number; total: number; lightEmptyH: number; occupiedH: number }>();
-    for (let t = from; t <= Date.now(); t += 86_400_000) m.set(dayKey(t), { day: dayKey(t), util: [], noShow: 0, total: 0, lightEmptyH: 0, occupiedH: 0 });
-    for (const b of ended) {
-      const d = m.get(dayKey(b.start_ms)); if (!d) continue;
-      d.total++; if (b.result!.no_show) d.noShow++; d.util.push(b.result!.util_pct);
-    }
+    const m = new Map<string, { day: string; samples: number; occupied: number; lightEmptyH: number; occupiedH: number }>();
+    for (let t = from; t <= Date.now(); t += 86_400_000) m.set(dayKey(t), { day: dayKey(t), samples: 0, occupied: 0, lightEmptyH: 0, occupiedH: 0 });
     for (const h of hours) {
       const d = m.get(dayKey(h.hour_ms)); if (!d) continue;
+      d.samples += h.samples;
+      d.occupied += h.occupied;
       d.lightEmptyH += (h.light_empty * h.sample_sec) / 3600;
       d.occupiedH += (h.occupied * h.sample_sec) / 3600;
     }
     return [...m.values()].map((d) => ({
       ...d,
       label: fmtDate(new Date(`${d.day}T00:00`).getTime()),
-      utilPct: d.util.length ? Math.round(d.util.reduce((a, b) => a + b, 0) / d.util.length) : null,
-      noShowPct: d.total ? Math.round((100 * d.noShow) / d.total) : null,
+      occPct: d.samples ? Math.round((100 * d.occupied) / d.samples) : null,
       lightEmptyH: +d.lightEmptyH.toFixed(2),
       occupiedH: +d.occupiedH.toFixed(2),
     }));
-  }, [ended, hours, from]);
+  }, [hours, from]);
 
   const heat = useMemo(() => {
     const g = Array.from({ length: 7 }, () => Array.from({ length: 24 }, () => ({ occ: 0, n: 0 })));
@@ -64,22 +59,16 @@ export default function Reports() {
     return g.map((row) => row.map((c) => (c.n ? c.occ / c.n : null)));
   }, [hours]);
 
-  if (!rooms || !bookings) return <Loading />;
-  const totalBookings = ended.length;
-  const noShows = ended.filter((b) => b.result!.no_show).length;
-  const avgUtil = totalBookings ? Math.round(ended.reduce((a, b) => a + b.result!.util_pct, 0) / totalBookings) : null;
+  if (!rooms) return <Loading />;
+  const totalSamples = daily.reduce((a, d) => a + d.samples, 0);
+  const occPct = totalSamples ? Math.round((100 * daily.reduce((a, d) => a + d.occupied, 0)) / totalSamples) : null;
+  const occupiedH = daily.reduce((a, d) => a + d.occupiedH, 0);
   const lightEmpty = daily.reduce((a, d) => a + d.lightEmptyH, 0);
-  const roomName = (id: string) => rooms.find((r) => r.id === id)?.name ?? id;
 
   const exportCsv = () => {
-    downloadCsv(`roomsense-bookings-${dayKey(from)}.csv`, [
-      ["booking_id", "room", "booked_by", "title", "start", "end", "expected", "peak", "avg", "util_pct", "no_show"],
-      ...ended.map((b) => [b.id, roomName(b.room_id), b.booked_by, b.title, fmtDateTime(b.start_ms), fmtDateTime(b.end_ms),
-        b.expected, b.result!.peak, b.result!.avg, b.result!.util_pct, b.result!.no_show]),
-    ]);
     downloadCsv(`roomsense-daily-${dayKey(from)}.csv`, [
-      ["date", "bookings", "no_show", "no_show_pct", "avg_util_pct", "occupied_hours", "light_on_empty_hours"],
-      ...daily.map((d) => [d.day, d.total, d.noShow, d.noShowPct, d.utilPct, d.occupiedH, d.lightEmptyH]),
+      ["date", "occupancy_pct", "occupied_hours", "light_on_empty_hours"],
+      ...daily.map((d) => [d.day, d.occPct, d.occupiedH, d.lightEmptyH]),
     ]);
   };
 
@@ -95,29 +84,27 @@ export default function Reports() {
           <select value={days} onChange={(e) => setDays(Number(e.target.value))} aria-label="ช่วงเวลา">
             <option value={7}>7 วัน</option><option value={14}>14 วัน</option><option value={30}>30 วัน</option>
           </select>
-          <button className="btn btn-primary" onClick={exportCsv} disabled={!totalBookings && !hours.length}>⬇ Export CSV</button>
+          <button className="btn btn-primary" onClick={exportCsv} disabled={!hours.length}>⬇ Export CSV</button>
         </div>
       </div>
 
       <div className="summary">
-        <div className="kpi"><div className="v num">{avgUtil ?? "–"}%</div><div className="l">อัตราการใช้ห้องเฉลี่ย (คนจริง ÷ ที่จอง)</div></div>
-        <div className="kpi"><div className="v num">{totalBookings ? Math.round((100 * noShows) / totalBookings) : "–"}%</div><div className="l">No-show rate ({noShows}/{totalBookings} ครั้ง)</div></div>
+        <div className="kpi"><div className="v num">{occPct ?? "–"}%</div><div className="l">อัตราการใช้ห้อง (% เวลาที่มีคน)</div></div>
+        <div className="kpi"><div className="v num">{occupiedH.toFixed(1)}</div><div className="l">ชั่วโมงที่มีคนใช้ห้อง</div></div>
         <div className="kpi"><div className="v num">{lightEmpty.toFixed(1)}</div><div className="l">ชั่วโมงที่ไฟเปิดแต่ห้องว่าง</div></div>
       </div>
 
       {stats === undefined ? <Loading /> : (
         <>
           <div className="grid grid-2">
-            <Card title="อัตราการใช้ห้อง & No-show รายวัน">
+            <Card title="อัตราการใช้ห้องรายวัน (% เวลาที่มีคน)">
               <ResponsiveContainer width="100%" height={240}>
                 <BarChart data={daily} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
                   <CartesianGrid stroke={chartColor("c-grid")} vertical={false} />
                   <XAxis dataKey="label" fontSize={12} />
                   <YAxis unit="%" fontSize={12} />
                   <Tooltip formatter={(v) => `${v}%`} />
-                  <Legend />
-                  <Bar name="ใช้งาน %" dataKey="utilPct" fill={chartColor("c-people")} radius={[4, 4, 0, 0]} isAnimationActive={false} />
-                  <Bar name="No-show %" dataKey="noShowPct" fill={chartColor("noshow")} radius={[4, 4, 0, 0]} isAnimationActive={false} />
+                  <Bar name="มีคนใช้ %" dataKey="occPct" fill={chartColor("c-people")} radius={[4, 4, 0, 0]} isAnimationActive={false} />
                 </BarChart>
               </ResponsiveContainer>
             </Card>

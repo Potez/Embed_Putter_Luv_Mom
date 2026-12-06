@@ -6,8 +6,8 @@
 //   npm run sim -- --outage     room-B goes offline for 90 s, then flushes its buffer
 //
 // Scenario (repeats every 10 min):
-//   room-A: 4 people for ~4 min, then 1 person (underused vs 5 booked), then empty
-//   room-B: booked but nobody comes (no-show), lights stuck on (light_fail)
+//   room-A: 4 people for ~4 min, then 1 person, then empty
+//   room-B: nobody inside, lights stuck on (light_fail)
 //   + gateway 2026-11-29 fields: sound_level 1/2/3 (room-A gets loud at 3:20-3:40 -> level 3 +
 //     noise_alarm), stop/idle_off/idle_s, and devices/gw-*/health/modules (room-B: DHT11 broken)
 import { ServerValue } from "firebase-admin/database";

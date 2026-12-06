@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { onAuthStateChanged, type User } from "firebase/auth";
 import { onValue, ref, query, orderByChild, orderByKey, startAt, endAt, type Query } from "firebase/database";
-import type { Alert, Booking, DeviceHealth, Reading, RoomEvent, RoomMeta } from "@roomsense/shared";
+import type { Alert, DeviceHealth, Reading, RoomEvent, RoomMeta } from "@roomsense/shared";
 import { auth, db } from "./firebase.ts";
 
 export function useAuth() {
@@ -60,18 +60,6 @@ export function useLives(roomIds: string[]) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
   return lives;
-}
-
-export function useBookings(fromMs: number, toMs: number) {
-  // bookings that END after `from`; filter start client-side
-  const v = useValue<Record<string, Booking>>(
-    query(ref(db, "bookings"), orderByChild("end_ms"), startAt(fromMs)),
-    [fromMs],
-  );
-  return useMemo(
-    () => (v === undefined ? undefined : entries(v).filter((b) => b.start_ms < toMs).sort((a, b) => a.start_ms - b.start_ms)),
-    [v, toMs],
-  );
 }
 
 export function useAlerts(sinceMs: number) {

@@ -2,14 +2,14 @@ import { useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { push, ref, set } from "firebase/database";
 import {
-  ComposedChart, LineChart, Line, Area, XAxis, YAxis, Tooltip, CartesianGrid, ReferenceArea, ResponsiveContainer, Legend,
+  ComposedChart, LineChart, Line, Area, XAxis, YAxis, Tooltip, CartesianGrid, ResponsiveContainer, Legend,
 } from "recharts";
 import {
-  activeBooking, peopleOf, roomStatus, toMs, noiseLevel, roomIssues, gatewayForRoom,
+  peopleOf, roomStatus, toMs, noiseLevel, roomIssues, gatewayForRoom,
   type ControlCommand, type EventType, type Reading,
 } from "@roomsense/shared";
 import { auth, db } from "../firebase.ts";
-import { useAlerts, useBookings, useDevices, useEvents, useNow, useReadings, useRoomList, useValue } from "../hooks.ts";
+import { useAlerts, useDevices, useEvents, useNow, useReadings, useRoomList, useValue } from "../hooks.ts";
 import { ago, Card, chartColor, Empty, fmtTime, Loading, SevBadge, StatusBadge, NoiseMeter, IssueList, ModuleGrid, ModuleSummary } from "../ui.tsx";
 
 const RANGES = [{ h: 3, l: "3 ชม." }, { h: 12, l: "12 ชม." }, { h: 24, l: "24 ชม." }];
@@ -51,7 +51,6 @@ export default function RoomDetail() {
   const room = rooms?.find((r) => r.id === id);
   const live = useValue<Reading>(`rooms/${id}/live`, [id]);
   const readings = useReadings(id, from);
-  const bookings = useBookings(from, from + hours * 3_600_000 + 6 * 3_600_000);
   const events = useEvents(id, Math.floor(from / 1000));
   const alertsSince = useMemo(() => Date.now() - 86_400_000, []);
   const alerts = useAlerts(alertsSince);
@@ -60,8 +59,7 @@ export default function RoomDetail() {
   const gateway = gatewayForRoom(devices, id);
 
   const data = useMemo(() => bucketize(readings ?? [], Math.max(30, Math.round((hours * 3600) / 240))), [readings, hours]);
-  const roomBookings = (bookings ?? []).filter((b) => b.room_id === id);
-  const status = roomStatus(live, activeBooking(roomBookings, id, now), now);
+  const status = roomStatus(live, now);
 
   if (rooms && !room) return <Empty>ไม่พบห้อง {id}</Empty>;
   if (!room) return <Loading />;
@@ -111,7 +109,7 @@ export default function RoomDetail() {
         <ModuleGrid modules={gateway?.modules} />
       </Card>
 
-      <Card title="จำนวนคน (AI) เทียบกับช่วงเวลาที่จอง">
+      <Card title="จำนวนคน (AI)">
         {readings === undefined ? <Loading /> : !data.length ? <Empty>ยังไม่มีข้อมูลในช่วงนี้</Empty> : (
           <ResponsiveContainer width="100%" height={260}>
             <ComposedChart data={data} margin={{ top: 8, right: 8, left: -16, bottom: 0 }}>
@@ -119,11 +117,6 @@ export default function RoomDetail() {
               <XAxis dataKey="t" type="number" domain={[from, now]} scale="time" tickFormatter={fmtTime} fontSize={12} />
               <YAxis allowDecimals={false} fontSize={12} />
               <Tooltip labelFormatter={(t) => fmtTime(Number(t))} formatter={(v) => [`${v} คน`, "คนจริง"]} />
-              {roomBookings.map((b) => (
-                <ReferenceArea key={b.id} x1={Math.max(b.start_ms, from)} x2={Math.min(b.end_ms, now)} y1={0} y2={b.expected}
-                  fill={chartColor("c-booking")} fillOpacity={0.45} ifOverflow="hidden"
-                  label={{ value: `จอง ${b.expected} คน · ${b.booked_by}`, position: "insideTopLeft", fontSize: 11 }} />
-              ))}
               <Line type="stepAfter" dataKey="people" stroke={chartColor("c-people")} strokeWidth={2} dot={false} isAnimationActive={false} />
             </ComposedChart>
           </ResponsiveContainer>

@@ -8,8 +8,6 @@ import {
 export const STATUS: Record<RoomStatus, { label: string; icon: string; cls: string }> = {
   free:      { label: "ว่าง",       icon: "🟢", cls: "st-free" },
   in_use:    { label: "ใช้งาน",     icon: "🔵", cls: "st-inuse" },
-  underused: { label: "ใช้ไม่คุ้ม",  icon: "🟡", cls: "st-under" },
-  no_show:   { label: "No-show",   icon: "🔴", cls: "st-noshow" },
   offline:   { label: "Offline",   icon: "⚫", cls: "st-offline" },
   fire:      { label: "ตรวจพบไฟ!", icon: "🔥", cls: "st-fire" },
 };
@@ -44,11 +42,6 @@ export function ago(ms: number, now: number): string {
 export const fmtTime = (ms: number) => new Date(ms).toLocaleTimeString("th-TH", { hour: "2-digit", minute: "2-digit" });
 export const fmtDate = (ms: number) => new Date(ms).toLocaleDateString("th-TH", { day: "numeric", month: "short" });
 export const fmtDateTime = (ms: number) => `${fmtDate(ms)} ${fmtTime(ms)}`;
-
-export function minsLeft(endMs: number, now: number) {
-  const m = Math.max(0, Math.round((endMs - now) / 60000));
-  return m >= 60 ? `${Math.floor(m / 60)} ชม. ${m % 60} นาที` : `${m} นาที`;
-}
 
 export function Card({ title, children, actions }: { title?: ReactNode; children: ReactNode; actions?: ReactNode }) {
   return (

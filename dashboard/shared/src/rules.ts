@@ -2,8 +2,8 @@
 // The worker tracks how long each condition has been true ("since") and
 // handles dedupe / notification channels.
 
-import type { AlertType, Booking, ModuleStatus, Reading, Severity } from "./types.ts";
-import { DEFAULTS, type Thresholds, isOccupied, isOffline, peopleOf, toMs, activeBooking, moduleLabel } from "./logic.ts";
+import type { AlertType, ModuleStatus, Reading, Severity } from "./types.ts";
+import { DEFAULTS, type Thresholds, isOccupied, isOffline, toMs, moduleLabel } from "./logic.ts";
 
 export interface RoomInput {
   id: string;
@@ -23,7 +23,6 @@ export interface Snapshot {
   nowMs: number;
   rooms: RoomInput[];
   devices: DeviceInput[];
-  bookings: (Booking & { id: string })[];
   /** ms timestamp when a condition key first became true (maintained by caller) */
   since: Record<string, number>;
   /** ms of the most recent `light_fail` event per room (from gateway) */
@@ -44,8 +43,6 @@ export interface Condition {
 /** Which channels each alert type goes to (spec §3). Web always. */
 export const CHANNELS: Record<AlertType, ("telegram" | "email")[]> = {
   fire: ["telegram", "email"],
-  no_show: ["telegram"],
-  underused: [],
   light_fail: ["telegram"],
   offline: ["telegram"],
   temp_high: [],
@@ -98,22 +95,6 @@ export function conditions(s: Snapshot, t: Thresholds = DEFAULTS): Condition[] {
     }
     const live = r!;
     const occ = isOccupied(live);
-    const people = peopleOf(live);
-    const b = activeBooking(s.bookings, room.id, now);
-
-    if (b) {
-      if (!occ && now - b.start_ms >= t.NO_SHOW_GRACE_MIN * min) {
-        out.push({ key: `no_show:${b.id}`, type: "no_show", severity: "high", roomId: room.id, holdMs: 0,
-          message: `No-show: ${room.name} จองโดย ${b.booked_by} เลยเวลาเริ่ม ${t.NO_SHOW_GRACE_MIN} นาทีแล้วไม่มีคน`,
-          value: `0 / ${b.expected} คน` });
-      }
-      if (occ && people < t.UNDERUSE_RATIO * b.expected) {
-        out.push({ key: `underused:${b.id}`, type: "underused", severity: "medium", roomId: room.id,
-          holdMs: t.UNDERUSE_MIN * min,
-          message: `${room.name} ใช้ไม่คุ้ม: คนจริงน้อยกว่า ${Math.round(t.UNDERUSE_RATIO * 100)}% ของที่จองเกิน ${t.UNDERUSE_MIN} นาที`,
-          value: `${people} / ${b.expected} คน` });
-      }
-    }
 
     if (live.light_on && !occ) {
       out.push({ key: `light_fail:${room.id}`, type: "light_fail", severity: "medium", roomId: room.id,

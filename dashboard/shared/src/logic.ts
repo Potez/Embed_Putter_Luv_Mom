@@ -1,10 +1,7 @@
-import type { Booking, DeviceHealth, ModuleState, ModuleStatus, NoiseLevel, Reading } from "./types.ts";
+import type { DeviceHealth, ModuleState, ModuleStatus, NoiseLevel, Reading } from "./types.ts";
 
 export const DEFAULTS = {
   OFFLINE_SEC: 60,
-  NO_SHOW_GRACE_MIN: 15,
-  UNDERUSE_RATIO: 0.5,
-  UNDERUSE_MIN: 15,
   TEMP_HIGH_C: 30,
   NOISE_HIGH_DB: 70,
   NOISE_MIN: 5,
@@ -124,39 +121,17 @@ export function roomIssues(
   return out;
 }
 
-export function activeBooking<T extends Booking>(bookings: T[], roomId: string, nowMs: number): T | undefined {
-  return bookings.find((b) => b.room_id === roomId && b.start_ms <= nowMs && b.end_ms > nowMs);
-}
+export type RoomStatus = "fire" | "offline" | "in_use" | "free";
 
-export function nextBooking<T extends Booking>(bookings: T[], roomId: string, nowMs: number): T | undefined {
-  return bookings
-    .filter((b) => b.room_id === roomId && b.start_ms > nowMs)
-    .sort((a, b) => a.start_ms - b.start_ms)[0];
-}
-
-export type RoomStatus = "fire" | "offline" | "no_show" | "underused" | "in_use" | "free";
-
-/**
- * Instantaneous status for a room card. (Alerts additionally require the
- * condition to persist — see rules.ts — so a card may show "underused"
- * a little before the alert fires.)
- */
+/** Instantaneous status for a room card. */
 export function roomStatus(
   live: Reading | null | undefined,
-  booking: Booking | undefined,
   nowMs: number,
   t: Thresholds = DEFAULTS,
 ): RoomStatus {
   if (live?.flame) return "fire";
   if (isOffline(live, nowMs, t.OFFLINE_SEC)) return "offline";
-  const occ = isOccupied(live);
-  if (booking) {
-    const sinceStartMin = (nowMs - booking.start_ms) / 60000;
-    if (!occ && sinceStartMin >= t.NO_SHOW_GRACE_MIN) return "no_show";
-    if (occ && sinceStartMin >= t.UNDERUSE_MIN && peopleOf(live) < t.UNDERUSE_RATIO * booking.expected)
-      return "underused";
-  }
-  return occ ? "in_use" : "free";
+  return isOccupied(live) ? "in_use" : "free";
 }
 
 // ---------- Metrics (System Health) ----------

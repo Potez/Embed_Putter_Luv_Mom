@@ -1,7 +1,7 @@
 import type { RoomEvent } from "@roomsense/shared";
 import { db } from "./fb.ts";
 import { alertCycle, loadState, noteBackfill, noteLightFail, startListeners, cache } from "./alerts.ts";
-import { aggregateRange, aggregateRecent, computeBookingResults } from "./aggregate.ts";
+import { aggregateRange, aggregateRecent } from "./aggregate.ts";
 
 const every = (ms: number, name: string, fn: () => Promise<void>) => {
   let running = false;
@@ -35,7 +35,6 @@ db.ref("room_list").on("child_added", (room) => {
 });
 
 every(10_000, "alerts", () => alertCycle());
-every(60_000, "bookings", () => computeBookingResults());
 every(60_000, "stats", () => aggregateRecent());
 
 await db.ref("worker/heartbeat_ms").set(Date.now());

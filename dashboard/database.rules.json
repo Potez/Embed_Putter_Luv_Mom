@@ -29,14 +29,6 @@
       }
     },
 
-    "bookings": {
-      ".indexOn": ["start_ms", "end_ms", "room_id"],
-      "$id": {
-        ".write": "auth != null",
-        ".validate": "!newData.exists() || (newData.hasChildren(['room_id','booked_by','expected','start_ms','end_ms']) && newData.child('end_ms').val() > newData.child('start_ms').val())"
-      }
-    },
-
     "alerts": {
       ".indexOn": ["created_ms", "room_id"],
       "$id": {

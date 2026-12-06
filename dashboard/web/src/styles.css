@@ -16,7 +16,6 @@
   --fire: #ffffff;    --fire-bg: #dc2626;
 
   --c-people: #2563eb;
-  --c-booking: #93c5fd;
   --c-temp: #ea580c;
   --c-hum: #0891b2;
   --c-sound: #7c3aed;
@@ -36,7 +35,7 @@
     --under: #fcd34d;  --under-bg: #3a2e0c;
     --noshow: #fca5a5; --noshow-bg: #451616;
     --offline: #cbd5e1; --offline-bg: #283244;
-    --c-people: #60a5fa; --c-booking: #1e3a8a; --c-temp: #fb923c; --c-hum: #22d3ee; --c-sound: #a78bfa; --c-grid: #26324a;
+    --c-people: #60a5fa; --c-temp: #fb923c; --c-hum: #22d3ee; --c-sound: #a78bfa; --c-grid: #26324a;
     --shadow: none;
     color-scheme: dark;
   }
@@ -121,8 +120,6 @@ label { display: flex; flex-direction: column; gap: 4px; font-size: 13px; color:
 .badge-big { font-size: 15px; padding: 4px 12px; }
 .st-free { color: var(--free); background: var(--free-bg); }
 .st-inuse { color: var(--inuse); background: var(--inuse-bg); }
-.st-under { color: var(--under); background: var(--under-bg); }
-.st-noshow { color: var(--noshow); background: var(--noshow-bg); }
 .st-offline { color: var(--offline); background: var(--offline-bg); }
 .st-fire { color: var(--fire); background: var(--fire-bg); }
 .sev-critical { color: #fff; background: var(--fire-bg); }
@@ -151,8 +148,6 @@ th { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: upp
 .room:hover { transform: translateY(-2px); }
 .room.st-free { border-left-color: var(--free); background: var(--surface); }
 .room.st-inuse { border-left-color: var(--inuse); background: var(--surface); }
-.room.st-under { border-left-color: var(--under); background: var(--surface); }
-.room.st-noshow { border-left-color: var(--noshow); background: var(--surface); }
 .room.st-offline { border-left-color: var(--offline); background: var(--surface); opacity: .8; }
 .room.st-fire { border-color: var(--fire-bg); background: var(--noshow-bg); animation: pulse 1s infinite; }
 .room-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
@@ -162,7 +157,6 @@ th { font-size: 12px; font-weight: 600; color: var(--muted); text-transform: upp
 .people .unit { color: var(--muted); }
 .facts { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 12px; font-size: 14px; }
 .facts div { display: flex; gap: 6px; }
-.booking-box { background: var(--surface-2); border-radius: 10px; padding: 8px 12px; font-size: 14px; }
 .updated { font-size: 12px; color: var(--muted); }
 .privacy { margin-top: 20px; font-size: 13px; color: var(--muted); text-align: center; }
 

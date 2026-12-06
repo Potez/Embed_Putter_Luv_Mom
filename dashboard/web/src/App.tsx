@@ -5,7 +5,6 @@ import { auth } from "./firebase.ts";
 import { useAlerts, useAuth, useLives, useRoomList } from "./hooks.ts";
 import Overview from "./pages/Overview.tsx";
 import RoomDetail from "./pages/RoomDetail.tsx";
-import Bookings from "./pages/Bookings.tsx";
 import Reports from "./pages/Reports.tsx";
 import Alerts from "./pages/Alerts.tsx";
 import Health from "./pages/Health.tsx";
@@ -22,7 +21,6 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Overview />} />
           <Route path="/room/:id" element={<RoomDetail />} />
-          <Route path="/bookings" element={<Bookings />} />
           <Route path="/reports" element={<Reports />} />
           <Route path="/alerts" element={<Alerts />} />
           <Route path="/health" element={<Health />} />
@@ -41,7 +39,6 @@ function TopBar({ email }: { email: string }) {
       <div className="brand">RoomSense<small>หอสมุดกลาง</small></div>
       <nav className="nav">
         <NavLink to="/" end>ภาพรวม</NavLink>
-        <NavLink to="/bookings">การจอง</NavLink>
         <NavLink to="/reports">รายงาน</NavLink>
         <NavLink to="/alerts">แจ้งเตือน{pending > 0 && <span className="dot" aria-label={`${pending} รายการยังไม่รับทราบ`}>{pending}</span>}</NavLink>
         <NavLink to="/health">สถานะระบบ</NavLink>

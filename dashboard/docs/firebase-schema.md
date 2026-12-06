@@ -16,7 +16,6 @@ rooms/{roomId}/readings/{ts}     Reading (raw, every sample — M5)      ← gat
 rooms/{roomId}/events/{pushId}   { ts, type, detail?, by?, latency_ms? } ← gateway POST
 devices/{deviceId}/health        DeviceHealth                          ← gateway PUT/PATCH
 control/{roomId}                 { cmd, by, ts_ms, done_ms? }          ← dashboard writes, gateway executes + sets done_ms
-bookings/{bookingId}             { room_id, booked_by, title?, expected, start_ms, end_ms, result? }
 alerts/{alertId}                 written by worker; staff may set ack_by / ack_ms
 stats/{roomId}/hourly/{YYYYMMDDHH}  worker aggregates for Reports
 roles/gateway/{uid}: true        which Firebase Auth account is the gateway
@@ -41,7 +40,7 @@ roles/gateway/{uid}: true        which Firebase Auth account is the gateway
 - `node_ts` (node clock, seconds) + `server_ts` (Firebase fills it in) → **sensor→cloud latency** on the Health page. Both clocks need NTP.
 - `node_seq` → **packet delivery rate** (gaps = lost packets; seq resetting after reboot is handled).
 - Write the same object to **both** `rooms/{id}/live` and `rooms/{id}/readings/{ts}`. Keying readings by `ts` makes buffered replays idempotent: re-sending the same reading overwrites, never duplicates (E4).
-- `status` is optional; the dashboard derives the status itself (it needs the bookings).
+- `status` is optional; the dashboard derives the status itself from the live reading.
 
 ## Events
 
