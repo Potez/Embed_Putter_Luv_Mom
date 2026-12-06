@@ -9,8 +9,10 @@
 #include "sensors.h"
 #include "sampler.h"
 #include "buzzer.h"
+#include "relay.h"
 #include "door_counter.h"
 #include "local_node.h"
+#include "link_rx.h"
 
 static uint32_t s_reboots = 0;
 static uint32_t s_reconnects = 0;
@@ -52,7 +54,7 @@ static float pdr(const SenderStats& s) {
   return total ? (float)s.rx / total : 1.0f;
 }
 
-// Only the fields in firebase-schema.md v0.1. Extra diagnostics go to Serial (health_print_serial).
+// firebase-schema.md v0.1 + room_id, modules, pdr (docs/DASHBOARD_CHANGES.md). Rest -> Serial.
 void health_build_gateway(JsonDocument& d, uint32_t now) {
   d["kind"] = "gateway";
   d["room_id"] = ROOM_ID;          // dashboard maps modules/{...} to this room
@@ -64,6 +66,12 @@ void health_build_gateway(JsonDocument& d, uint32_t now) {
   d["reboots"] = s_reboots;
   d["reconnects"] = s_reconnects;
   d["buffer_depth"] = (uint32_t)ring_depth();
+  // pdr = camera packets received / expected (by seq: rx / (rx + lost)) since boot. null = no camera yet.
+  SenderStats cs{};
+  if (espnow_get_stats(PKT_CAM, 0, &cs)) d["pdr"] = serialized(String(pdr(cs), 4));
+  else d["pdr"] = nullptr;
+  const float np = camnode_pdr();                    // camera board UART packets (seq)
+  if (!isnan(np)) d["node_pdr"] = serialized(String(np, 4)); else d["node_pdr"] = nullptr;
   health_build_modules(d["modules"].to<JsonObject>(), now);
 }
 
@@ -93,13 +101,17 @@ void health_build_modules(JsonObject m, uint32_t now) {
   mod(m, "sensors", "ok", "เซนเซอร์อยู่บน node (ESP-NOW) ดู devices/node-A");
 #else
   // ---- door beams + people counter
-  doorBeam(m, "e18_a", 'A', USE_E18);
+  if (USE_E18_A) doorBeam(m, "e18_a", 'A', USE_E18);   // A removed -> not reported at all
   doorBeam(m, "e18_b", 'B', USE_E18 && USE_E18_B);
-  if (USE_E18 && USE_E18_B) {
+  if (DOOR_COUNTING) {
     JsonObject o = mod(m, "counter", "ok", "นับคนเข้า/ออก");
     o["people"] = door_people(); o["enters"] = door_enters(); o["exits"] = door_exits();
-  } else {
+  } else if (USE_E18_A) {
     mod(m, "counter", "off", "ต้องเปิด USE_E18 และ USE_E18_B");
+  }   // B-only mode (A removed): no counter module; passes are in e18_b.passes
+  if (!USE_E18_A && USE_E18 && USE_E18_B) {
+    JsonObject b = m["e18_b"];
+    b["passes"] = door_enters();
   }
 
   // ---- PIR
@@ -108,7 +120,8 @@ void health_build_modules(JsonObject m, uint32_t now) {
     JsonObject o = high > 20UL * 60000UL ? mod(m, "pir", "warn", "HIGH ต่อเนื่องเกิน 20 นาที (ค้าง? ปรับ pot เวลา)")
                                          : mod(m, "pir", "ok", high ? "มีการเคลื่อนไหว" : "ไม่มีการเคลื่อนไหว");
     o["motion"] = high > 0;
-    o["idle_s"] = sampler_idle_s();
+    const uint32_t lm = local_last_motion_ms();
+    if (lm) o["idle_s"] = (millis() - lm) / 1000; else o["idle_s"] = nullptr;   // since the last PIR HIGH
   }
 
   // ---- flame
@@ -125,12 +138,12 @@ void health_build_modules(JsonObject m, uint32_t now) {
 
   // ---- sound
   {
-    const uint16_t raw = local_last_sound_raw();
+    const uint16_t raw = local_last_sound_raw(), dc = local_last_sound_dc();
     const uint8_t lvl = sampler_sound_level();
-    JsonObject o = raw == 0 ? mod(m, "sound", "warn", "อ่านได้ 0 (สายหลุด?)")
+    JsonObject o = (dc <= 5 || dc >= 4090) ? mod(m, "sound", "warn", "ค่า AO ชนขอบ (สายหลุด? หรือหมุน pot)")
                  : lvl == 3 ? mod(m, "sound", "warn", "ดังมาก (ระดับ 3)")
                  : mod(m, "sound", "ok", lvl == 2 ? "ดัง (ระดับ 2)" : "ปกติ (ระดับ 1)");
-    o["level"] = lvl; o["db"] = sampler_sound_db(); o["raw"] = raw;
+    o["level"] = lvl; o["db"] = sampler_sound_db(); o["p2p"] = raw; o["dc"] = dc;
   }
 #endif
 
@@ -142,7 +155,18 @@ void health_build_modules(JsonObject m, uint32_t now) {
     o["ldr"] = ldr; o["threshold"] = LDR_ON_THRESHOLD;
   }
 
-  // ---- DHT11
+  // ---- DHT (2026-12-07: DHT22 on the camera board, values via UART when USE_DHT 0)
+#if !USE_DHT
+  {
+    const float t = sensors_temp_c(), h = sensors_humidity();
+    JsonObject o = !camnode_online() ? mod(m, "dht11", "off", "DHT22 อยู่บอร์ดกล้อง: บอร์ดกล้อง offline")
+                 : (isnan(t) || isnan(h)) ? mod(m, "dht11", "fail", "DHT22 บนบอร์ดกล้องอ่านไม่ได้")
+                 : mod(m, "dht11", "ok", "DHT22 (บอร์ดกล้อง) ปกติ");
+    if (!isnan(t)) o["temp_c"] = serialized(String(t, 1)); else o["temp_c"] = nullptr;
+    if (!isnan(h)) o["humidity"] = (int)lroundf(h); else o["humidity"] = nullptr;
+    o["type"] = 22;
+  }
+#else
   {
     const uint32_t ok = sensors_dht_ok_ms();
     JsonObject o = !ok ? mod(m, "dht11", "fail", "อ่านไม่ได้เลยตั้งแต่บูต (สาย/ขา/ตัวเสีย)")
@@ -152,44 +176,67 @@ void health_build_modules(JsonObject m, uint32_t now) {
     if (!isnan(t)) o["temp_c"] = serialized(String(t, 1)); else o["temp_c"] = nullptr;
     if (!isnan(h)) o["humidity"] = (int)lroundf(h); else o["humidity"] = nullptr;
     o["fails"] = sensors_dht_fails();
+    o["type"] = sensors_dht_type();   // 22 / 11 (auto-detected)
   }
+#endif
 
-  // ---- servo + light
+  // ---- light + fan relays (2026-12-06: no servo)
   {
     const uint32_t fail = actuator_last_fail_s();
-    JsonObject o = actuator_stop_latched() ? mod(m, "servo", "warn", "หยุดฉุกเฉิน (STOP)")
-                 : (fail && now && now - fail < 600) ? mod(m, "servo", "fail", "กดแล้ว LDR ไม่เปลี่ยน (light_fail)")
-                 : mod(m, "servo", "ok", actuator_busy() ? "กำลังกดสวิตช์" : "พร้อม");
-    o["presses"] = actuator_presses();
+    const bool failing = fail && now && now - fail < 600;
+    JsonObject o = actuator_stop_latched() ? mod(m, "relay_light", "warn", "ตัดไฟด้วยปุ่ม G32 (พักอัตโนมัติ)")
+                 : failing ? mod(m, "relay_light", "fail", "สั่ง relay แล้ว LDR ไม่เปลี่ยน (light_fail)")
+                 : mod(m, "relay_light", "ok", relay_light() ? "relay ไฟ ON" : "relay ไฟ OFF");
+    o["on"] = relay_light();
+    o["switches"] = relay_switches();
     if (fail) o["last_fail"] = fail;
     o["override"] = actuator_override_active();
-    o["idle_off"] = sampler_idle_off();
+    o["paused_left_s"] = actuator_paused_left_s();
+    JsonObject f = mod(m, "relay_fan", "ok", relay_fan() ? "relay พัดลม ON" : "relay พัดลม OFF");
+    f["on"] = relay_fan();
   }
 
-  // ---- buzzer
+  // ---- buzzer (mute = hardware switch on the buzzer + line, not readable)
   {
-    JsonObject o = buzzer_muted() ? mod(m, "buzzer", "off", "ปิดเสียงระหว่าง STOP") : mod(m, "buzzer", "ok", "พร้อม");
+    JsonObject o = mod(m, "buzzer", "ok", "พร้อม (สวิตช์ปิดเสียงเป็นฮาร์ดแวร์)");
     o["beeps"] = buzzer_beeps();
+    o["volume"] = BUZZER_VOLUME_PCT;
     if (buzzer_last_beep_s()) o["last_beep"] = buzzer_last_beep_s();
   }
 
-  // ---- STOP button
+  // ---- cut-off button (G32, ZX-SWITCH01)
   {
-    JsonObject o = actuator_stop_latched() ? mod(m, "button", "warn", "กด STOP อยู่: ปิดไฟ + หยุดอัตโนมัติ")
-                                           : mod(m, "button", "ok", "ปกติ");
-    o["pressed"] = digitalRead(PIN_STOP_BTN) == LOW;
+    JsonObject o = actuator_stop_latched() ? mod(m, "button", "warn", "กดตัดไฟแล้ว: relay OFF + พักอัตโนมัติ (กดอีกครั้ง = กลับอัตโนมัติ)")
+                                           : mod(m, "button", "ok", "ปุ่มตัดไฟ: ปกติ");
+    o["pressed"] = digitalRead(STOP_BTN_PIN) == LOW;
     o["stop"] = actuator_stop_latched();
   }
 
-  // ---- camera (ESP-NOW CamPacket)
+  // ---- camera: YOLO count from the laptop (USB "CAM" line -> injected CamPacket)
   {
     SenderStats s;
     if (!espnow_get_stats(PKT_CAM, 0, &s)) {
-      mod(m, "camera", "off", "ยังไม่มีกล้องส่งข้อมูลมา");
+      mod(m, "camera", "off", "YOLO บนโน้ตบุ๊กยังไม่ส่งจำนวนคนมา");
     } else {
       const uint32_t age = ms - s.last_rx_ms;
-      JsonObject o = age > 10000UL ? mod(m, "camera", "fail", "กล้องเงียบเกิน 10 วิ") : mod(m, "camera", "ok", "ส่งข้อมูลอยู่");
-      o["age_s"] = age / 1000; o["rssi"] = s.rssi; o["rx"] = s.rx; o["lost"] = s.lost;
+      JsonObject o = age > CAM_OFFLINE_MS ? mod(m, "camera", "fail", "YOLO เงียบเกิน 10 วิ (ใช้ AI บนบอร์ดกล้อง / PIR แทน)")
+                                          : mod(m, "camera", "ok", "YOLO ส่งจำนวนคนอยู่");
+      o["age_s"] = age / 1000; o["rx"] = s.rx; o["lost"] = s.lost;
+    }
+  }
+  // ---- camera board (UART: on-board AI presence + DHT22)
+  {
+    CamNodeStats st; camnode_stats(&st);
+    if (!st.ever) {
+      JsonObject o = mod(m, "sensors", "off", "บอร์ดกล้องยังไม่ส่งข้อมูลทางสาย UART (G39)");
+      o["bad"] = st.bad;
+    } else {
+      const uint32_t age = ms - st.last_rx_ms;
+      JsonObject o = age > CAMNODE_OFFLINE_MS ? mod(m, "sensors", "fail", "บอร์ดกล้องเงียบเกิน 10 วิ")
+                                              : mod(m, "sensors", "ok", camnode_presence() > 0 ? "AI บนบอร์ด: มีคน" : "AI บนบอร์ด: ไม่มีคน");
+      o["age_s"] = age / 1000; o["rx"] = st.rx; o["lost"] = st.lost; o["bad"] = st.bad; o["resets"] = st.resets;
+      const float p = camnode_pdr();
+      if (!isnan(p)) o["pdr"] = serialized(String(p, 4));
     }
   }
 
@@ -203,17 +250,24 @@ void health_build_modules(JsonObject m, uint32_t now) {
 
 bool health_build_node(JsonDocument& d, uint32_t now) {
 #if !USE_REMOTE_NODE
-  // Sensors are wired to the gateway itself: the "node" is this board, so it is online whenever
-  // the gateway is (otherwise the dashboard/worker would raise a false "node offline" alert).
-  d["kind"] = "node";
-  d["room_id"] = ROOM_ID;
-  d["online"] = true;
-  d["last_seen"] = now;
-  d["rssi"] = WiFi.RSSI();
-  d["uptime_s"] = (uint32_t)(millis() / 1000);
-  d["heap_free"] = ESP.getFreeHeap();
-  d["local"] = true;            // extra: sensors are on gw-1 (USE_REMOTE_NODE=0)
-  return true;
+  // 2026-12-07: devices/node-A = the camera board on the UART wire (AI presence + DHT22).
+  // PIR / flame / sound / door stay on the gateway itself.
+  {
+    CamNodeStats st; camnode_stats(&st);
+    const bool online = camnode_online();
+    d["kind"] = "node";
+    d["room_id"] = ROOM_ID;
+    d["online"] = online;
+    if (st.ever) d["last_seen"] = now - (millis() - st.last_rx_ms) / 1000; else d["last_seen"] = nullptr;
+    d["rssi"] = nullptr;          // wired, no radio
+    d["uptime_s"] = nullptr;
+    d["heap_free"] = nullptr;
+    d["link"] = "uart";
+    const float p = camnode_pdr();
+    if (!isnan(p)) d["pdr"] = serialized(String(p, 4)); else d["pdr"] = nullptr;
+    d["rx"] = st.rx; d["lost"] = st.lost; d["bad"] = st.bad;
+    return online;
+  }
 #endif
   SenderStats s;
   bool seen = espnow_get_stats(PKT_NODE, NODE_NUM_ID, &s);

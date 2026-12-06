@@ -6,6 +6,7 @@
 
 void     sensors_init();
 void     sensors_poll();              // call every sample; reads DHT11 at most every 2 s
+uint8_t  sensors_dht_type();          // 22 / 11 (auto-detected or forced), 0 = mock
 float    sensors_temp_c();            // NAN if no valid read yet
 float    sensors_humidity();          // NAN if no valid read yet
 uint16_t sensors_read_ldr();          // fresh averaged read, normalised so that HIGHER = brighter

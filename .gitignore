@@ -2,4 +2,11 @@
 cam_test/
 secrets.h
 **/secrets.h
-cam_live/
+# build output / editor / OS
+**/.pio/
+**/.vscode/
+**/__pycache__/
+.DS_Store
+**/.DS_Store
+# Cho's camera repo cloned inside sensor_test (it has its own git)
+sensor_test/Embed_Putter_Luv_Mom/

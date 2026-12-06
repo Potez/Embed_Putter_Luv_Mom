@@ -1,10 +1,9 @@
 // predictor_glue.h — feeds raw 2 Hz rows to Flame's RoomSensePredictor (RandomForest, feature set 03)
 // and returns one power_on decision per 10 s window.
 //
-// Raw row (exactly the dataset columns the model was trained on):
-//   person_count  (-1 = camera silent -> NaN inside the model)
-//   digital_do    (E18 door IR, active-low: 0 = object)
-//   analog_2_raw  (TCRT5000 gray sensor in the dataset; we feed ANALOG_2_RAW_DEFAULT = 0)
+// Raw row (schema roomsense_sensor_6_dec, ml:update_schema 2026-12-06):
+//   people_ai  (camera count, -1 = camera silent -> NaN inside the model)
+//   people_ir  (dual E18 door-beam counter, 0 = nobody; the model uses door = people_ir > 0)
 // LDR / DHT11 are deliberately NOT inputs (LDR = label leakage per RoomSense ML report).
 #pragma once
 #include <Arduino.h>
@@ -26,5 +25,5 @@ struct WindowResult {
 
 void predictor_init();
 // Feed one row (every SAMPLE_MS). Returns true when a 20-row window just completed -> *out valid.
-bool predictor_add_row(int16_t person_count, uint8_t digital_do, uint16_t analog_2_raw, WindowResult* out);
+bool predictor_add_row(int16_t people_ai, int16_t people_ir, WindowResult* out);
 const char* predictor_name();

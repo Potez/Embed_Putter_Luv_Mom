@@ -36,3 +36,5 @@ void espnowTask(void* arg);
 void espnow_take_sample(RxSnapshot* out);   // consume latches (sampler only)
 bool espnow_get_stats(uint8_t type, uint8_t id, SenderStats* out);
 uint32_t espnow_queue_overflows();
+uint32_t espnow_cam_age_ms();                 // ms since the last CamPacket (UINT32_MAX = never)
+void espnow_inject_cam(int8_t count, uint8_t conf, uint32_t seq);   // laptop YOLO "CAM" line (link_rx)

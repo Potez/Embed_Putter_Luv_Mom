@@ -1,11 +1,12 @@
 #include "local_node.h"
 #include "config.h"
 #include "door_counter.h"
+#include "sensors.h"
 #include <time.h>
 
 static uint32_t s_seq = 0;
 static volatile uint32_t s_pirHighSince = 0, s_lastMotionMs = 0, s_flameLowSince = 0;
-static volatile uint16_t s_lastSoundRaw = 0;
+static volatile uint16_t s_lastSoundRaw = 0, s_lastSoundDc = 0;
 
 void local_node_init() {
 #if !USE_REMOTE_NODE
@@ -25,14 +26,28 @@ void local_node_fill(RxSnapshot* o) {
 #else
   const bool door = false;
 #endif
-  // KY-037: peak raw ADC over ~20 ms (NodePacket.sound_raw semantics)
-  uint16_t peak = 0;
-  for (int i = 0; i < 40; i++) {
-    uint16_t v = analogRead(PIN_KY037);
-    if (v > peak) peak = v;
+  // KY-037 (2026-12-07): loudness = peak-to-peak swing of AO over ~50 ms. AO is a DC level set by the
+  // module's pot with the sound riding on it; the old "max raw" mostly measured that DC level, so
+  // shouting barely changed it. Quiet ~0-30, talking ~50-300, shouting several hundred+.
+  uint16_t vmin = 4095, vmax = 0;
+  uint32_t sum = 0;
+  for (int i = 0; i < SOUND_SAMPLES; i++) {
+    const uint16_t v = analogRead(PIN_KY037);
+    if (v < vmin) vmin = v;
+    if (v > vmax) vmax = v;
+    sum += v;
     delayMicroseconds(500);
   }
+  const uint16_t peak = vmax - vmin;               // = NodePacket.sound_raw (amplitude)
   s_lastSoundRaw = peak;
+  s_lastSoundDc = (uint16_t)(sum / SOUND_SAMPLES);
+#if SOUND_DEBUG
+  static uint32_t lastDbg = 0;
+  if (ms - lastDbg >= 1000) {
+    lastDbg = ms;
+    Serial.printf("[sound] dc=%u p2p=%u level=%u\n", s_lastSoundDc, peak, sound_raw_to_db(peak));
+  }
+#endif
   const bool pir = digitalRead(PIN_PIR) == HIGH;
   if (pir) { s_lastMotionMs = ms; if (!s_pirHighSince) s_pirHighSince = ms; } else s_pirHighSince = 0;
   const bool flameRaw = digitalRead(PIN_FLAME) == LOW;
@@ -63,3 +78,4 @@ uint32_t local_pir_high_for_ms() { const uint32_t s = s_pirHighSince; return s ?
 uint32_t local_last_motion_ms() { return s_lastMotionMs; }
 uint32_t local_flame_low_for_ms() { const uint32_t s = s_flameLowSince; return s ? millis() - s : 0; }
 uint16_t local_last_sound_raw() { return s_lastSoundRaw; }
+uint16_t local_last_sound_dc() { return s_lastSoundDc; }

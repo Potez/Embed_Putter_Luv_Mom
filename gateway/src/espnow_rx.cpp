@@ -154,6 +154,23 @@ void espnowTask(void*) {
   }
 }
 
+// Laptop YOLO over USB ("CAM" line, see link_rx.cpp): stored exactly like a CamPacket from
+// cam_id CAMNODE_ID, with a fixed fake MAC, so cam_fresh / cam_online / pdr work unchanged.
+void espnow_inject_cam(int8_t count, uint8_t conf, uint32_t seq) {
+  static const uint8_t USB_MAC[6] = {0x02, 'U', 'S', 'B', 0x00, 0x01};
+  if (!s_mtx) return;
+  const uint32_t now = millis();
+  xSemaphoreTake(s_mtx, portMAX_DELAY);
+  SenderStats* st = statsFor(PKT_CAM, CAMNODE_ID, USB_MAC);
+  const bool fresh = st && trackSeq(st, seq, now, 0, USB_MAC);
+  if (fresh) {
+    CamPacket p{};
+    p.packet_type = PKT_CAM; p.cam_id = CAMNODE_ID; p.seq = seq; p.person_count = count; p.ai_conf = conf;
+    s_state.cam = p; s_state.cam_ms = now; s_state.cam_ever = true;
+  }
+  xSemaphoreGive(s_mtx);
+}
+
 void espnow_take_sample(RxSnapshot* o) {
   const uint32_t now = millis();
   xSemaphoreTake(s_mtx, portMAX_DELAY);
@@ -186,3 +203,10 @@ bool espnow_get_stats(uint8_t type, uint8_t id, SenderStats* out) {
 }
 
 uint32_t espnow_queue_overflows() { return s_overflows; }
+
+uint32_t espnow_cam_age_ms() {
+  xSemaphoreTake(s_mtx, portMAX_DELAY);
+  const uint32_t age = s_state.cam_ever ? millis() - s_state.cam_ms : UINT32_MAX;
+  xSemaphoreGive(s_mtx);
+  return age;
+}

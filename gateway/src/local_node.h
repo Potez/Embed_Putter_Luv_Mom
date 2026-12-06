@@ -11,4 +11,5 @@ void local_node_fill(RxSnapshot* o);   // called from espnow_take_sample() every
 uint32_t local_pir_high_for_ms();      // PIR HIGH continuously for this long (0 = LOW now)
 uint32_t local_last_motion_ms();       // millis() of the last PIR HIGH (0 = never)
 uint32_t local_flame_low_for_ms();     // flame DO LOW (fire) continuously for this long, raw (even if USE_FLAME=0)
-uint16_t local_last_sound_raw();
+uint16_t local_last_sound_raw();       // peak-to-peak swing over the last ~50 ms (loudness)
+uint16_t local_last_sound_dc();        // average AO level (pot setting): ~1500-2500 is best

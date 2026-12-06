@@ -7,7 +7,7 @@
 // Flame's model, referenced (not copied, not edited):
 //   Roomsense_dataset/src/predictor_class/RoomSensePredictor/RoomSensePredictor.h
 //   Roomsense_dataset/src/predictor_class/RoomSensePredictor/model_weights.h  (RandomForest 50 trees)
-// API:  int update(int people_ai, int door_ir, int gray)   -- call every 500 ms, returns power 0/1
+// API:  int update(int people_ai, int people_ir)   -- call every 500 ms, returns power 0/1 (2026-12-06 schema)
 //       long windows   -- number of closed 10 s windows (RS_WIN = 20 rows)
 //       float x[12]    -- features of the last window, order of HISTORY in common.py:
 //         0 cam_max 1 cam_mean 2 cam_pos_frac 3 cam_missing_frac 4 door_any 5 door_events
@@ -24,9 +24,9 @@ void predictor_init() {}
 
 const char* predictor_name() { return "RoomSensePredictor (RandomForest 50 trees, Flame)"; }
 
-bool predictor_add_row(int16_t pc, uint8_t ddo, uint16_t a2, WindowResult* out) {
+bool predictor_add_row(int16_t pc, int16_t ir, WindowResult* out) {
   const long before = s_model.windows;
-  const int power = s_model.update(pc, ddo, a2);     // people_ai (-1 = camera silent), door_ir, gray
+  const int power = s_model.update(pc, ir);          // people_ai (-1 = camera silent), people_ir (door counter)
   if (s_model.windows == before) return false;       // window not closed yet
   const float* x = s_model.x;
   WindowFeatures& f = out->f;
@@ -94,9 +94,9 @@ static void closeWindow(WindowFeatures* f) {
   f->since_door_s = s_sinceDoor < 0 ? 900.0f : fminf(s_sinceDoor * 10.0f, 900.0f);
 }
 
-bool predictor_add_row(int16_t pc, uint8_t ddo, uint16_t a2, WindowResult* out) {
+bool predictor_add_row(int16_t pc, int16_t ir, WindowResult* out) {
   s_pc[s_n] = pc;
-  s_door[s_n] = (ddo == 0) || (a2 > 1000);
+  s_door[s_n] = ir > 0;                               // same door signal as the 2026-12-06 model
   if (++s_n < WINDOW_ROWS) return false;
   s_n = 0;
   closeWindow(&out->f);

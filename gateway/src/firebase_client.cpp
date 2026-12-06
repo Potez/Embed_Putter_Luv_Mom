@@ -4,6 +4,7 @@
 #include "ring_buffer.h"
 #include "health.h"
 #include "actuator.h"
+#include "buzzer.h"
 #include <WiFi.h>
 #include <WiFiClientSecure.h>
 #include <HTTPClient.h>
@@ -14,7 +15,8 @@
 
 static const char* EVT_NAMES[] = {"enter", "exit", "light_on", "light_off", "light_fail",
                                   "manual", "reboot", "reconnect", "backfill",
-                                  "noise_alarm", "no_motion"};
+                                  "noise_alarm", "no_motion", "door_pass", "light_off_fail"};
+static_assert(sizeof(EVT_NAMES) / sizeof(EVT_NAMES[0]) == EVT_LIGHT_OFF_FAIL + 1, "EVT_NAMES out of sync");
 
 // Result of one RTDB request. The cloud task must never stall on a request that can never succeed.
 enum DbResult : uint8_t {
@@ -37,6 +39,7 @@ static uint32_t s_backoffMs = 0, s_nextTryMs = 0;
 static volatile bool s_wifiWasDown = false;
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;   // guards s_outageFrom
 static uint32_t s_outageFrom = 0;               // Unix s when the link went down (0 = no outage)
+static volatile bool s_healthNow = false;      // cloud_request_health()
 static bool s_haveLastCmd = false;              // executed at least one control command
 static uint64_t s_lastCmdTsMs = 0;              // ts_ms of the last executed command
 // backfill bookkeeping (one backfill event per outage, after the buffer is empty)
@@ -48,8 +51,10 @@ uint32_t cloud_now() {
   return t > (time_t)NTP_VALID_AFTER ? (uint32_t)t : 0;
 }
 bool cloud_time_synced() { return cloud_now() != 0; }
+void cloud_request_health() { s_healthNow = true; }
 
-bool events_post(EventType type, const char* detail, const char* by, int32_t latency_ms) {
+bool events_post(EventType type, const char* detail, const char* by, int32_t latency_ms, const char* reason,
+                 int32_t cmd_latency_ms) {
   if (!s_evq) return false;
   Event e{};
   e.ts = cloud_now();
@@ -57,6 +62,8 @@ bool events_post(EventType type, const char* detail, const char* by, int32_t lat
   if (detail) strlcpy(e.detail, detail, sizeof e.detail);
   if (by) strlcpy(e.by, by, sizeof e.by);
   e.latency_ms = latency_ms;
+  if (reason) strlcpy(e.reason, reason, sizeof e.reason);
+  e.cmd_latency_ms = cmd_latency_ms;
   bool ok = xQueueSend(s_evq, &e, 0) == pdTRUE;
   if (!ok) Serial.printf("[cloud] event queue full, dropped %s\n", EVT_NAMES[type]);
   return ok;
@@ -243,7 +250,7 @@ static void readingFill(JsonObject d, const Reading& r) {
     d["people_ai"] = nullptr;
     d["ai_conf"] = nullptr;
   }
-  if (r.node_valid && r.people_ir >= 0) d["people_ir"] = r.people_ir; else d["people_ir"] = nullptr;
+  if (r.node_valid && r.people_ir >= 0) d["people_ir"] = r.people_ir; else d["people_ir"] = nullptr;   // no counter -> null
   if (r.node_valid) d["pir"] = r.pir; else d["pir"] = nullptr;
   d["light_on"] = r.light_on;                    // REAL state from the LDR
   d["ldr"] = r.ldr;
@@ -251,14 +258,25 @@ static void readingFill(JsonObject d, const Reading& r) {
   if (!isnan(r.humidity)) d["humidity"] = (int)lroundf(r.humidity); else d["humidity"] = nullptr;
   if (r.node_valid) d["sound_db"] = r.sound_db; else d["sound_db"] = nullptr;
   d["flame"] = r.node_valid ? r.flame : false;   // always a boolean (null would delete the key)
-  d["status"] = r.power_on ? "in_use" : "vacant";   // optional in schema; from RoomSensePredictor.ino
+  d["status"] = r.occupied ? "in_use" : "vacant";   // people counter >= 1 or camera (online) >= 1
   if (r.node_valid) d["node_seq"] = r.node_seq; else d["node_seq"] = nullptr;
   d["buffered"] = r.buffered;
   // extra fields (Jeen, 2026-11-29) — not in schema v0.1 yet; dashboard ignores unknown keys
   if (r.node_valid) d["sound_level"] = r.sound_level; else d["sound_level"] = nullptr;  // 1 green / 2 yellow / 3 red
-  d["stop"] = r.stop;                            // emergency STOP latched (button / dashboard)
-  d["idle_off"] = r.idle_off;                    // light turned off because nobody moved for NO_MOTION_OFF_MIN
-  d["idle_s"] = r.idle_s;                        // seconds since the last motion / door activity
+  d["stop"] = r.stop;                            // cut-off button G32 pressed: relays off, automation paused
+  // 2026-12-04: seconds until the camera-empty rule turns the light off (null = timer not running)
+  if (r.empty_timer_s >= 0) d["empty_timer_s"] = r.empty_timer_s; else d["empty_timer_s"] = nullptr;
+  d["fan_on"] = r.fan_on;                        // 2026-12-06: fan relay (follows the light)
+  // 2026-12-06 (docs/DASHBOARD_CHANGES.md)
+  d["door_pass"] = r.door_pass;                  // E18 passes in this 10 s window
+  d["mode"] = r.paused ? "paused" : "auto";      // automation paused by the button / a dashboard command
+  d["paused_left_s"] = r.paused ? r.paused_left_s : 0;
+  d["cam_online"] = r.cam_online;                // YOLO (laptop) count within CAM_OFFLINE_MS
+  // 2026-12-07
+  d["node_online"] = r.node_online;              // camera board UART packet within CAMNODE_OFFLINE_MS
+  static const char* const SRC[] = {nullptr, "yolo", "board", "pir"};
+  if (r.people_src >= 1 && r.people_src <= 3) d["people_src"] = SRC[r.people_src]; else d["people_src"] = nullptr;
+  d["noise_alarm"] = r.noise_alarm;              // noise level 3 alarm running (like the fire alarm)
 }
 
 static void eventJson(const Event& e, String& out) {
@@ -271,6 +289,8 @@ static void eventJson(const Event& e, String& out) {
     if (e.detail[0]) d["detail"] = e.detail;
     if (e.by[0]) d["by"] = e.by;
     if (e.latency_ms >= 0) d["latency_ms"] = e.latency_ms;
+    if (e.reason[0]) d["reason"] = e.reason;
+    if (e.cmd_latency_ms >= 0) d["cmd_latency_ms"] = e.cmd_latency_ms;
   }
   serializeJson(d, out);
 }
@@ -365,6 +385,28 @@ static void uploadHealth() {
   if (r1 != DB_OK || r2 != DB_OK) Serial.printf("[cloud] health upload: gw=%d node=%d\n", r1, r2);
 }
 
+// Remote buzzer (cmd "buzzer"): BZ_REMOTE priority, no pause, no relays, at most every REMOTE_BUZZ_MIN_GAP_MS.
+static uint32_t s_lastRemoteBuzzMs = 0;
+static bool s_remoteBuzzEver = false;
+static const char* remoteBuzzer(JsonDocument& d) {
+  const uint32_t now = millis();
+  if (s_remoteBuzzEver && now - s_lastRemoteBuzzMs < REMOTE_BUZZ_MIN_GAP_MS) return "rate_limited";
+  long ms = d["duration_ms"] | (long)REMOTE_BUZZ_DEFAULT_MS;
+  ms = constrain(ms, (long)REMOTE_BUZZ_MIN_MS, (long)REMOTE_BUZZ_MAX_MS);
+  s_remoteBuzzEver = true;
+  s_lastRemoteBuzzMs = now;
+  char why[32];
+  snprintf(why, sizeof why, "remote_buzzer %ld ms", ms);
+  if (!buzzer_play(BZ_REMOTE, 1, (uint16_t)ms, 0, why)) return "busy";   // fire / noise sounding
+  return "ok";
+}
+
+// Pending acknowledgement: kept until done_ms is written, so a failed PUT is retried without
+// executing the command again (same ts_ms).
+static bool s_ackPending = false;
+static const char* s_ackResult = "ok";
+static char s_ackCmd[16] = "", s_ackBy[32] = "";
+
 static DbResult pollControl() {
   String resp;
   DbResult res = db("GET", "/control/" ROOM_ID ".json", "", &resp);
@@ -381,35 +423,63 @@ static DbResult pollControl() {
   if (isNew) {
     const uint64_t nowMs = (uint64_t)cloud_now() * 1000ULL;
     const bool tooOld = hasTs && nowMs > tsMs && nowMs - tsMs > CONTROL_MAX_AGE_MS;
+    const char* result = "ok";
     if (tooOld) {
       Serial.printf("[cloud] control '%s' by %s is %llu s old (> %lu s) - NOT executed, marking done\n",
                     cmd, by, (unsigned long long)((nowMs - tsMs) / 1000), (unsigned long)(CONTROL_MAX_AGE_MS / 1000));
+      result = "too_old";
+    } else if (!strcmp(cmd, "buzzer")) {
+      result = remoteBuzzer(d);                  // never pauses the automation, never touches the relays
+      Serial.printf("[cloud] control: buzzer by %s -> %s\n", by, result);
     } else {
       bool queued = true;
-      if (!strcmp(cmd, "light_on"))        queued = actuator_request_manual(ACT_SET_LIGHT, true, by);
+      bool known = true;
+      if (!strcmp(cmd, "light_on")) {
+        if (actuator_fire()) result = "refused_fire";
+        queued = actuator_request_manual(ACT_SET_LIGHT, true, by);
+      }
       else if (!strcmp(cmd, "light_off"))  queued = actuator_request_manual(ACT_SET_LIGHT, false, by);
       else if (!strcmp(cmd, "servo_stop")) queued = actuator_request_manual(ACT_SERVO_STOP, false, by);
-      else Serial.printf("[cloud] unknown control cmd '%s' (marked done)\n", cmd);
+      else { known = false; result = "unknown_cmd"; Serial.printf("[cloud] unknown control cmd '%s' (marked done)\n", cmd); }
       if (!queued) {                              // actuator busy: no done_ms, retry next poll
         Serial.printf("[cloud] actuator queue full - '%s' retried on next poll\n", cmd);
         return DB_OK;
       }
-      // Same as worker/src/sim.ts: the dashboard already pushes its own "manual" event when the
-      // button is clicked; light_on/light_off/light_fail (with `by`) come from the actuator once the
-      // LDR confirms. Only servo_stop gets a gateway "manual" event.
-      if (!strcmp(cmd, "servo_stop")) {
-        char det[32];
-        snprintf(det, sizeof det, "manual: %s", cmd);
-        events_post(EVT_MANUAL, det, by);
-      }
-      Serial.printf("[cloud] control: %s by %s -> manual override %d min\n", cmd, by, MANUAL_OVERRIDE_MIN);
+      if (known) Serial.printf("[cloud] control: %s by %s%s\n", cmd, by, !strcmp(cmd, "servo_stop") ? " -> automation paused" : " (no pause)");
     }
     s_haveLastCmd = true;
     s_lastCmdTsMs = tsMs;
+    s_ackPending = true;
+    s_ackResult = result;
+    strlcpy(s_ackCmd, cmd, sizeof s_ackCmd);
+    strlcpy(s_ackBy, by, sizeof s_ackBy);
   }
-  // acknowledge: done_ms = server timestamp. If this PUT fails, the next poll retries it
-  // without executing the command again (same ts_ms).
-  db("PUT", "/control/" ROOM_ID "/done_ms.json", "{\".sv\":\"timestamp\"}");
+  // acknowledge: done_ms (server timestamp) + result in ONE write, so the dashboard never sees
+  // "done" without its result. If it fails, the next poll retries it without executing again.
+  {
+    JsonDocument a;
+    a["done_ms"][".sv"] = "timestamp";
+    a["result"] = s_ackPending ? s_ackResult : "ok";
+    String body; serializeJson(a, body);
+    if (db("PATCH", "/control/" ROOM_ID ".json", body) != DB_OK) return DB_OK;
+  }
+  if (!s_ackPending) return DB_OK;
+  s_ackPending = false;
+  // cmd_latency_ms = done_ms - ts_ms, both on the server clock (read the resolved done_ms back).
+  // The dashboard computes the same value itself if this second write is missing.
+  int32_t lat = -1;
+  String doneResp;
+  if (hasTs && db("GET", "/control/" ROOM_ID "/done_ms.json", "", &doneResp) == DB_OK) {
+    const uint64_t doneMs = strtoull(doneResp.c_str(), nullptr, 10);
+    if (doneMs >= tsMs) lat = (int32_t)min<uint64_t>(doneMs - tsMs, INT32_MAX);
+  }
+  if (lat >= 0) db("PATCH", "/control/" ROOM_ID ".json", String("{\"cmd_latency_ms\":") + lat + "}");
+  // one "manual" event per dashboard command (reason = remote_buzzer / the cmd name)
+  const bool buzz = !strcmp(s_ackCmd, "buzzer");
+  char det[40];
+  snprintf(det, sizeof det, "cmd %s: %s", s_ackCmd, s_ackResult);
+  events_post(EVT_MANUAL, det, s_ackBy, -1, buzz ? "remote_buzzer" : s_ackCmd, lat);
+  Serial.printf("[cloud] control '%s' done: result=%s cmd_latency=%ld ms\n", s_ackCmd, s_ackResult, (long)lat);
   return DB_OK;
 }
 
@@ -452,7 +522,8 @@ void cloudTask(void*) {
     }
 
     // health: own 30 s timer, never blocked by the jobs below
-    if (!healthEver || millis() - lastHealth >= HEALTH_MS) {
+    if (!healthEver || s_healthNow || millis() - lastHealth >= HEALTH_MS) {
+      s_healthNow = false;
       lastHealth = millis();
       healthEver = true;
       uploadHealth();

@@ -3,7 +3,7 @@
 // Tasks (E1, communicate only through queues / mutexes, all registered with the task watchdog):
 //   espnowTask   (core 1, prio 4)  ESP-NOW rx queue -> seq check -> ACK -> latest state
 //   sensorTask   (core 1, prio 3)  500 ms sampler -> RoomSensePredictor -> closed loop -> Reading
-//   actuatorTask (core 1, prio 2)  servo press + LDR verification, STOP button (ISR)
+//   actuatorTask (core 1, prio 2)  light + fan relays + LDR verification, cut-off button G32 (ISR -> queue)
 //   cloudTask    (core 0, prio 1)  Firebase auth, readings, events, health, control, backfill
 #include <Arduino.h>
 #include <WiFi.h>
@@ -22,6 +22,8 @@
 #include "local_node.h"
 #include "wifi_diag.h"
 #include "buzzer.h"
+#include "relay.h"
+#include "link_rx.h"
 
 static void setupWatchdog() {
   esp_task_wdt_config_t cfg = {};
@@ -49,6 +51,7 @@ static void printBanner() {
 }
 
 void setup() {
+  relay_init_off();                  // FIRST: light + fan relays OFF before anything else
   Serial.begin(115200);
   delay(300);
   setupWatchdog();
@@ -60,6 +63,7 @@ void setup() {
   actuator_init();
   sampler_init();
   cloud_init();
+  link_init();           // camera board UART (G39) + laptop YOLO lines on USB
 
   // Wi-Fi first: ESP-NOW must run on the router's channel
 #if WIFI_DIAG
@@ -83,6 +87,7 @@ void setup() {
   xTaskCreatePinnedToCore(sensorTask,   "sensor",   6144,  nullptr, 3, nullptr, 1);
   xTaskCreatePinnedToCore(actuatorTask, "actuator", 4096,  nullptr, 2, nullptr, 1);
   xTaskCreatePinnedToCore(cloudTask,    "cloud",    12288, nullptr, 1, nullptr, 0);
+  xTaskCreatePinnedToCore(linkTask,     "link",     4096,  nullptr, 3, nullptr, 1);
 }
 
 void loop() {

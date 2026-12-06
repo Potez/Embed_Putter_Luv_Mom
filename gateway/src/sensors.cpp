@@ -3,8 +3,28 @@
 #include <math.h>
 #if !MOCK_SENSORS
 #include <DHT.h>
-static DHT s_dht(PIN_DHT11, DHT11);
+#include "link_rx.h"
+#if DHT_TYPE == DHT_AUTO
+// Start as DHT22. A DHT11 read as DHT22 gives an impossible humidity (> 100 %) or nothing, so after
+// 2 bad reads switch to DHT11 (and back the same way). A DHT22 read as DHT11 looks plausible
+// (~0.5 C / 19 %), which is why DHT22 must be tried first.
+static DHT s_dht22(PIN_DHT11, DHT22);
+static DHT s_dht11(PIN_DHT11, DHT11);
+static volatile uint8_t s_dhtType = 22;
+static uint8_t s_dhtBad = 0;
+#else
+static DHT s_dht(PIN_DHT11, DHT_TYPE);
 #endif
+#endif
+uint8_t sensors_dht_type() {
+#if MOCK_SENSORS
+  return 0;
+#elif DHT_TYPE == DHT_AUTO
+  return s_dhtType;
+#else
+  return DHT_TYPE;
+#endif
+}
 
 static SemaphoreHandle_t s_mtx = nullptr;     // ADC + cached values are used by 2 tasks
 static float s_temp = NAN, s_hum = NAN;
@@ -27,13 +47,23 @@ void sensors_init() {
   digitalWrite(PIN_LED, LOW);
   randomSeed(esp_random());
 #else
+#if USE_DHT
+#if DHT_TYPE == DHT_AUTO
+  s_dht22.begin();
+  s_dht11.begin();
+#else
   s_dht.begin();
+#endif
+#endif
   analogReadResolution(12);
   analogSetPinAttenuation(PIN_LDR, ADC_11db);   // full 0..3.3 V range
 #endif
 }
 
 void sensors_poll() {
+#if !USE_DHT
+  return;                        // DHT22 is on the camera board (link_rx.cpp)
+#endif
   const uint32_t now = millis();
   if (s_lastDhtMs != 0 && now - s_lastDhtMs < DHT_MIN_INTERVAL_MS) return;
   s_lastDhtMs = now;
@@ -41,8 +71,25 @@ void sensors_poll() {
   float t = 25.0f + (float)random(-150, 150) / 100.0f;
   float h = 55.0f + (float)random(-500, 500) / 100.0f;
 #else
+#if DHT_TYPE == DHT_AUTO
+  DHT& d = s_dhtType == 22 ? s_dht22 : s_dht11;
+  float h = d.readHumidity();
+  float t = d.readTemperature();
+  const bool plausible = !isnan(h) && !isnan(t) && h >= 0 && h <= 100 && t > -20 && t < 70;
+  if (!plausible) {
+    if (++s_dhtBad >= 2) {
+      s_dhtBad = 0;
+      s_dhtType = s_dhtType == 22 ? 11 : 22;
+      Serial.printf("[dht] no plausible reading -> trying DHT%u\n", s_dhtType);
+    }
+    h = t = NAN;
+  } else {
+    s_dhtBad = 0;
+  }
+#else
   float h = s_dht.readHumidity();
   float t = s_dht.readTemperature();
+#endif
 #endif
   xSemaphoreTake(s_mtx, portMAX_DELAY);
   if (!isnan(t) && !isnan(h)) { s_temp = t; s_hum = h; s_dhtOkMs = now ? now : 1; }   // keep last good value on read errors
@@ -50,8 +97,14 @@ void sensors_poll() {
   xSemaphoreGive(s_mtx);
 }
 
+#if USE_DHT
 float sensors_temp_c()   { xSemaphoreTake(s_mtx, portMAX_DELAY); float v = s_temp; xSemaphoreGive(s_mtx); return v; }
 float sensors_humidity() { xSemaphoreTake(s_mtx, portMAX_DELAY); float v = s_hum;  xSemaphoreGive(s_mtx); return v; }
+#else
+// USE_DHT 0: the DHT22 is on the camera board; NAN while it is offline or its read failed
+float sensors_temp_c()   { return camnode_temp_c(); }
+float sensors_humidity() { return camnode_humidity(); }
+#endif
 
 uint16_t sensors_read_ldr() {
 #if MOCK_SENSORS

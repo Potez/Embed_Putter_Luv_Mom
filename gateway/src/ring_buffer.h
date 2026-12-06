@@ -22,8 +22,18 @@ struct Reading {
   bool     buffered;    // set when the reading was not delivered on the first try
   uint8_t  sound_level; // 1 green / 2 yellow / 3 red (see SOUND_*_DB)
   bool     stop;        // emergency STOP latched
-  bool     idle_off;    // no-motion timeout active (light forced off)
-  uint32_t idle_s;      // seconds since last motion / door activity
+  bool     occupied;    // camera online sees >= 1 (camera offline: PIR-mode light on) -> status in_use
+  int32_t  empty_timer_s; // seconds left on the camera-empty timer, -1 -> null
+  bool     fan_on;      // fan relay state (no sensor: commanded state)
+  // 2026-12-06
+  uint16_t door_pass;   // E18 passes during this 10 s window
+  bool     paused;      // automation paused (cut-off button / dashboard command) -> mode "paused"
+  uint32_t paused_left_s; // seconds left in the pause (0 when mode = "auto")
+  bool     cam_online;  // YOLO count (laptop CAM line / CamPacket) within CAM_OFFLINE_MS
+  // 2026-12-07
+  bool     node_online; // camera-board UART packet within CAMNODE_OFFLINE_MS
+  uint8_t  people_src;  // 0 none / 1 yolo / 2 board (AI 0/1) / 3 pir (no people count)
+  bool     noise_alarm; // noise level 3 alarm running (buzzer rhythm)
 };
 
 void   ring_init();
