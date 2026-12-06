@@ -74,7 +74,7 @@ export interface Alert {
   resolved_ms?: number;
   ack_by?: string;
   ack_ms?: number;
-  channels?: string[];      // where it was sent: web, telegram, email
+  channels?: string[];      // where it was sent: web, telegram, discord, email
 }
 
 export type AlertType =

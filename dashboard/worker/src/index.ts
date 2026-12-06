@@ -40,5 +40,5 @@ every(60_000, "stats", () => aggregateRecent());
 await db.ref("worker/heartbeat_ms").set(Date.now());
 setInterval(() => db.ref("worker/heartbeat_ms").set(Date.now()), 30_000);
 
-console.log(`[worker] running — telegram:${!!process.env.TELEGRAM_BOT_TOKEN} email:${!!process.env.SMTP_USER}`);
+console.log(`[worker] running — telegram:${!!process.env.TELEGRAM_BOT_TOKEN} discord:${!!process.env.DISCORD_WEBHOOK_URL} email:${!!process.env.SMTP_USER}`);
 setTimeout(() => console.log(`[worker] watching ${Object.keys(cache.meta).length} rooms`), 3000);

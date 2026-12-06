@@ -41,14 +41,15 @@ export interface Condition {
 }
 
 /** Which channels each alert type goes to (spec §3). Web always. */
-export const CHANNELS: Record<AlertType, ("telegram" | "email")[]> = {
-  fire: ["telegram", "email"],
-  light_fail: ["telegram"],
-  offline: ["telegram"],
+export type Channel = "telegram" | "discord" | "email";
+export const CHANNELS: Record<AlertType, Channel[]> = {
+  fire: ["telegram", "discord", "email"],
+  light_fail: ["telegram", "discord"],
+  offline: ["telegram", "discord"],
   temp_high: [],
   noise_high: [],
   recovered: [],
-  module_fail: ["telegram"],
+  module_fail: ["telegram", "discord"],
 };
 
 export function conditions(s: Snapshot, t: Thresholds = DEFAULTS): Condition[] {

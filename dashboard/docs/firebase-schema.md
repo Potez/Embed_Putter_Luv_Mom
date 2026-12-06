@@ -46,7 +46,7 @@ roles/gateway/{uid}: true        which Firebase Auth account is the gateway
 
 `type` ∈ `enter` `exit` `light_on` `light_off` `light_fail` `manual` `reboot` `reconnect` `backfill`
 - `light_on` → include `latency_ms` (person detected → LDR confirms light). Shown as "คนเข้า → ไฟติด".
-- `light_fail` → servo pressed, LDR didn't change after the retry. Worker sends Telegram.
+- `light_fail` → servo pressed, LDR didn't change after the retry. Worker sends Telegram + Discord.
 - `backfill` → after flushing the buffer: `{ "ts", "type": "backfill", "count": 18, "from": <ts>, "to": <ts> }`.
   The worker posts a "sent buffered data" notice and recomputes the hourly report stats.
 
@@ -59,7 +59,7 @@ devices/gw-1/health  { "kind": "gateway", "online": true, "rssi": -61, "uptime_s
 devices/node-A/health { "kind": "node", "room_id": "room-A", ... same fields ... }
 devices/node-B/health/last_outage { "from": <ts>, "to": <ts>, "backfilled": 18 }
 ```
-No update for 60 s → offline alert (Telegram). The gateway may write node health on the nodes' behalf.
+No update for 60 s → offline alert (Telegram + Discord). The gateway may write node health on the nodes' behalf.
 
 ## Manual control (dashboard → gateway)
 

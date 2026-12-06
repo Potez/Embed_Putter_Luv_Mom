@@ -3,7 +3,7 @@ import {
   type Alert, type Condition, type DeviceHealth, type Reading, type RoomMeta, type Snapshot,
 } from "@roomsense/shared";
 import { db } from "./fb.ts";
-import { formatAlert, sendEmail, sendTelegram } from "./notify.ts";
+import { formatAlert, sendDiscord, sendEmail, sendTelegram } from "./notify.ts";
 
 // ---- live caches fed by RTDB listeners ----
 export const cache = {
@@ -90,6 +90,7 @@ async function notify(id: string, alert: Alert, now: number) {
   const text = formatAlert(alert, alert.room_id ? cache.meta[alert.room_id]?.name : undefined);
   const sent: string[] = ["web"];
   if (want.includes("telegram") && (await sendTelegram(text))) sent.push("telegram");
+  if (want.includes("discord") && (await sendDiscord(text))) sent.push("discord");
   if (want.includes("email") && (await sendEmail(`[RoomSense] ${alert.message}`, text))) sent.push("email");
   await db.ref(`alerts/${id}/channels`).set(sent);
   console.log(`[alert] ${alert.type} ${alert.room_id ?? ""} -> ${sent.join(",")}`);

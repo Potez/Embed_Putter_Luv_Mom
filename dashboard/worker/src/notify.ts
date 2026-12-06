@@ -38,6 +38,24 @@ export async function sendTelegram(text: string): Promise<boolean> {
   }
 }
 
+/** Discord: channel settings > Integrations > Webhooks > New Webhook > Copy URL. */
+export async function sendDiscord(text: string): Promise<boolean> {
+  if (!env.DISCORD_WEBHOOK_URL) return false;
+  try {
+    const res = await fetch(env.DISCORD_WEBHOOK_URL, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      // allowed_mentions: never ping @everyone/@here from alert text
+      body: JSON.stringify({ username: "RoomSense", content: text.slice(0, 2000), allowed_mentions: { parse: [] } }),
+    });
+    if (!res.ok) console.error(`[discord] ${res.status} ${await res.text()}`);
+    return res.ok;
+  } catch (e) {
+    console.error("[discord]", (e as Error).message);
+    return false;
+  }
+}
+
 const mailer = env.SMTP_USER && env.SMTP_PASS
   ? nodemailer.createTransport({
       host: env.SMTP_HOST ?? "smtp.gmail.com",
