@@ -28,7 +28,7 @@ export interface Reading {
   // ---- added by the gateway 2026-12-06 (firmware docs/DASHBOARD_CHANGES.md)
   fan_on?: boolean;         // fan relay (switched together with the light relay)
   empty_timer_s?: number | null; // camera sees nobody: seconds until the PIR check / light off (null = not timing)
-  cam_online?: boolean;     // a camera packet within 30 s (else the gateway uses PIR only)
+  cam_online?: boolean;     // YOLO update within 10 s. Otherwise, the gateway prefers camera-board AI before PIR.
   door_pass?: number;       // people who passed the door sensor in this 10 s window
   mode?: "auto" | "paused"; // automation paused by the cut-off button or a dashboard command
   paused_left_s?: number;   // seconds left in the pause (0 in auto)
