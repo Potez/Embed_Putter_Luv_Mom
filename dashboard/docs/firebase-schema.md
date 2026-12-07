@@ -105,22 +105,25 @@ Names: `e18_a e18_b counter pir flame sound ldr dht11 servo buzzer button camera
 
 `devices/node-A/health` has `local: true` and is always online while the gateway reads the sensors itself (`USE_REMOTE_NODE=0`).
 
-## Additions 2026-12-06 (gateway logic v2 — firmware `docs/DASHBOARD_CHANGES.md`, `docs/LOGIC.md`)
+## Gateway logic v2 (updated 2026-12-07 — firmware `docs/LOGIC.md`)
 
-Light + fan switch together. Camera online: ON when `people_ai ≥ 1`; `people_ai = 0` for 30 s then PIR = 0 → OFF.
-Camera offline (> 30 s): PIR only. The door sensor (E18) only beeps and is counted — it never switches the light.
+Light and fan switch together. The gateway uses laptop YOLO first, then person detection from the camera board over UART, then PIR.
+With either camera source, a person turns the relays on and three seconds of known zero occupancy turns them off. An unknown count pauses the timer.
+With PIR as the active source, motion turns the relays on and three seconds of continuous `LOW` turns them off. E18 passes are counted separately.
 Missing values are `null` (never 0).
 
 **Reading** (`live`, `readings/{ts}`) — new / changed:
 
 | field | type | meaning |
 |---|---|---|
-| `cam_online` | bool | camera packet within 30 s |
+| `cam_online` | bool | laptop YOLO `CAM` packet within 10 s |
+| `node_online` | bool | valid camera-board UART packet within 10 s |
+| `people_src` | `"yolo"` \| `"board"` \| `"pir"` \| null | source of occupancy detection. `people_ai` is null in PIR mode |
 | `door_pass` | int | door passes in this 10 s window |
-| `mode` | `"auto"` \| `"paused"` | automation paused (button G32 or a dashboard command, 10 min) |
+| `mode` | `"auto"` \| `"paused"` | G32 or the dashboard `servo_stop` command pauses automation for 10 min |
 | `paused_left_s` | int | seconds left in the pause (0 in auto) |
 | `fan_on` | bool | fan relay (follows the light) |
-| `empty_timer_s` | int \| null | camera sees nobody: seconds until the PIR check (null = not timing) |
+| `empty_timer_s` | int \| null | seconds remaining in the camera empty-room timer (null when idle) |
 | `people_ir` | null | no counter any more |
 | `pir`, `ldr`, `temp_c`, `humidity`, `sound_db`, `sound_level`, `node_seq` | … \| null | null when not readable |
 
@@ -132,8 +135,7 @@ Removed: `idle_off`, `idle_s`.
 `servo_stop` = "ตัดไฟฉุกเฉิน" (relays off now + pause 10 min). The dashboard no longer pushes its own `manual`
 event — the gateway writes one per command (`reason` = `remote_buzzer` or the cmd name, plus `cmd_latency_ms`).
 
-**Events**: new `light_off_fail` (still bright after 2 OFF tries). `light_on.latency_ms` = first `people_ai ≥ 1`
-(camera offline: PIR) → LDR confirmed. `light_on/off.reason`: `camera`, `camera_empty`, `pir`, `pir_empty`,
+**Events**: `light_off_fail` means the LDR still reads bright after two OFF attempts. `light_on.latency_ms` measures from the first person or PIR detection to LDR confirmation. `light_on/off.reason`: `camera`, `camera_empty`, `board_ai`, `board_empty`, `pir`, `pir_empty`,
 `manual`, `fire`. `manual.reason`: `emergency_stop`, `resume_auto` (button), `remote_buzzer`, `light_on`,
 `light_off`, `servo_stop` (web). No more `no_motion`.
 
