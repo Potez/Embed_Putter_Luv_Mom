@@ -2,3 +2,17 @@
 repomix-output.txt
 viewer.py
 RoomSense_dataset/data/convert_schema.py
+# ---- firmware (gateway branch) ----
+# local test projects (Jeen)
+cam_test/
+secrets.h
+**/secrets.h
+# build output / editor / OS
+**/.pio/
+**/.vscode/
+**/__pycache__/
+**/.DS_Store
+# Cho's camera repo cloned inside sensor_test (it has its own git)
+sensor_test/Embed_Putter_Luv_Mom/
+
+# build output / mac
