@@ -64,11 +64,11 @@ RandomForest ยังรันทุก 10 วิ (`sampler.cpp:283`) ส่ง
 
 ## 3. Relay + LDR closed loop (2 ทาง) — `actuator.cpp:229` (`ensureLight`)
 
-- relay **active-LOW** (จัมเปอร์ L): `RELAY_ACTIVE_LOW 1` (`config.h:37`) · บูต: `relay_init_off()` เขียน HIGH (= ปิด)
-  ก่อนตั้งขาเป็น OUTPUT เป็นคำสั่งแรกใน `setup()` (`relay.cpp`)
-- **เปิด:** relay ON → รอ 1 วิ (`config.h:195`) → LDR > 1540 (`config.h:182`)? ไม่ → ปล่อย 300 ms แล้ว ON ใหม่ 1 ครั้ง → `light_fail`
+- relay **active-LOW** (จัมเปอร์ L): เปิดด้วย `OUTPUT LOW` และปิดด้วย `INPUT` (high impedance) ตาม `relay.cpp`
+  `relay_init_off()` ตั้งทั้งสองขาเป็นสถานะปิดตั้งแต่คำสั่งแรกใน `setup()`
+- **เปิด:** relay ON → รอ 1 วิ (`LIGHT_VERIFY_WAIT_MS`) → ค่า LDR หลังกลับทิศ > `LDR_ON_THRESHOLD` (1540) หรือไม่ ถ้ายังไม่ถึง ให้ปล่อย 300 ms แล้วเปิดใหม่ 1 ครั้ง ก่อนแจ้ง `light_fail`
 - **ปิด:** relay OFF → รอ 1 วิ → LDR ≤ 1540? ไม่ → OFF ซ้ำ 1 ครั้ง → `light_off_fail` (`actuator.cpp:260`)
-- ล้มเหลว → ไม่ลองสถานะเดิมเองอีก 60 วิ (`config.h:197`)
+- เมื่อ LDR ยังอ่านสถานะไม่ตรงหลังตรวจสองครั้ง Gateway บันทึก `light_fail` หรือ `light_off_fail` ส่วนคำสั่งอัตโนมัติครั้งถัดไปยังใช้ช่วงเว้นตาม `AUTO_ON_RETRY_MS` และ `AUTO_OFF_RETRY_MS`
 - `latency_ms` ของ `light_on` = จาก `people_ai ≥ 1` ครั้งแรก (แหล่ง 3: PIR) ตอนไฟดับ → LDR ยืนยัน (`sampler.cpp:257`)
 
 ## 4. ประตู (E18 ตัวเดียว G36) — ติ๊ด + นับเท่านั้น
@@ -83,8 +83,8 @@ RandomForest ยังรันทุก 10 วิ (`sampler.cpp:283`) ส่ง
 
 ## 6. ไฟไหม้ — `sampler.cpp:243`
 
-เหนือทุกกฎ: reading ทันที · relay OFF (แม้ช่วงพัก) · ห้ามเปิดทุกทาง · buzzer 0.5/0.5 วิ ·
-ตอนนี้ **ปิด** (`USE_FLAME 0`, `config.h:80`)
+เซนเซอร์ Flame เปิดใช้งานด้วย `USE_FLAME 1` และอ่าน `DO` แบบ active-low ที่ G27
+เมื่อตรวจพบ จะส่ง reading ทันที สั่งปิดรีเลย์ไฟกับพัดลม และส่งเสียง buzzer ทั้งในโหมด auto และ paused
 
 ## 7. ปุ่มตัดไฟ G32 — `handleButton` (`actuator.cpp:268`)
 
