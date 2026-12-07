@@ -1,6 +1,6 @@
 // OV7670 live stream + always-on person detection. Board: ESP32 Dev Module, core esp32 2.0.17.
 // cam_live copy of Cho's Arduino/OV7670Live (team files untouched). Added 2026-12-07:
-//   * UART link to the gateway (board 1): Serial2 TX = GPIO17 -> gateway GPIO39, 115200, GND shared.
+//   * UART link to the gateway (board 1): Serial2 TX = GPIO17 -> gateway GPIO33, 115200, GND shared.
 //     Every 2 s: "N,<node_id>,<seq>,<presence -1/0/1>,<conf 0..100>,<temp_c|nan>,<humidity|nan>*XX\n"
 //     XX = hex XOR of every byte before '*'. presence = on-board PersonDetector (-1 = no result yet).
 //   * DHT22 on GPIO4 (read every 2 s, at most once per packet).
@@ -14,7 +14,7 @@
 #include <DHT.h>
 #include <driver/gpio.h>
 
-#define LINK_TX_PIN   17      // -> gateway GPIO39 (SN)
+#define LINK_TX_PIN   17      // -> gateway GPIO33 (G39 picked up ADC glitches)
 #define LINK_BAUD     115200
 #define NODE_ID       1
 #define DHT_PIN       4

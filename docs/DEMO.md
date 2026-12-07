@@ -24,7 +24,7 @@
    (หรือใช้เว็บที่ deploy แล้ว)
 
 ## หยุด / รันใหม่
-- หยุด: `Ctrl+C` ใน Terminal นั้น · หรือ `pkill -f yolo_link.py` / `pkill -f "worker/src/index.ts"` / `pkill -f vite`
+- หยุด: `Ctrl+C` ใน Terminal นั้น · หรือ `pkill -f yolo_link.py` / `pkill -f "roomsense/dashboard/dashboard/node_modules/.bin/tsx"` / `pkill -f vite`
 - รันใหม่: คำสั่งเดิมในข้อ 3–5
 - ก่อนอัปโหลดโค้ดลงบอร์ด 1 ต้องหยุด `yolo_link.py` ก่อนเสมอ (ใช้พอร์ตเดียวกัน)
 

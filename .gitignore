@@ -10,3 +10,7 @@ secrets.h
 **/.DS_Store
 # Cho's camera repo cloned inside sensor_test (it has its own git)
 sensor_test/Embed_Putter_Luv_Mom/
+
+# build output / mac
+**/.pio/
+.DS_Store

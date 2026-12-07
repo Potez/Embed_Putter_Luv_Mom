@@ -21,8 +21,10 @@ static void drive(uint8_t pin, bool on) {
 }
 
 void relay_init_off() {
-  drive(RELAY_LIGHT_PIN, false);   // first thing in setup(): both relays OFF, no ON pulse at boot
+  drive(RELAY_LIGHT_PIN, false);   // first thing in setup(): relay(s) OFF, no ON pulse at boot
+#if !SINGLE_RELAY
   drive(RELAY_FAN_PIN, false);
+#endif
 }
 
 void relay_set(bool light, bool fan) {
@@ -32,8 +34,12 @@ void relay_set(bool light, bool fan) {
 #endif
   s_light = light;
   s_fan = fan;
+#if SINGLE_RELAY
+  drive(RELAY_LIGHT_PIN, light || fan);   // one relay on G25 switches both
+#else
   drive(RELAY_LIGHT_PIN, light);
   drive(RELAY_FAN_PIN, fan);
+#endif
 }
 
 bool relay_light() { return s_light; }

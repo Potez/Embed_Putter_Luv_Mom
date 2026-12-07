@@ -32,8 +32,11 @@
 // ---------------------------------------------------------------- pins (board 1, real wiring)
 // Board 1 pin map 2026-12-06 (hole a7..a19). G12 = free, DO NOT USE (strapping pin).
 // No servo any more. The buzzer mute is a hardware switch (Panasonic, in the buzzer + line): no GPIO.
-#define RELAY_LIGHT_PIN 13  // relay 1 -> LED light   (a7),  OUTPUT, jumper L = active-LOW
-#define RELAY_FAN_PIN   25  // relay 2 -> 5 V fan     (a13), OUTPUT, jumper L = active-LOW
+// 2026-12-08: ONE relay on G25 now switches the light AND the fan together (relay on G13 removed).
+// To go back to two relays: RELAY_LIGHT_PIN 13 and SINGLE_RELAY 0.
+#define SINGLE_RELAY    1
+#define RELAY_LIGHT_PIN 25  // (was 13) relay -> light + fan, OUTPUT, jumper L = active-LOW
+#define RELAY_FAN_PIN   25  // same relay (SINGLE_RELAY 1)
 #define RELAY_ACTIVE_LOW 1  // 2026-12-07: both relay jumpers on L -> LOW = ON, HIGH = OFF (boot = HIGH)
 #define STOP_BTN_PIN    32  // ZX-SWITCH01 cut-off button (a15), INPUT_PULLUP, active-low, interrupt
 #define PIN_DHT11     33   // DHT (a14) - only if USE_DHT 1. G33 is now LINK_RX_PIN (camera board UART)
@@ -84,7 +87,7 @@
 #define FIRE_CLEAR_MS 5000 // flame gone this long -> relay_light status back to "ok" (fire cut-off is not a relay fault)
 
 // 1 = scan + verbose Wi-Fi status at boot (see wifi_diag.cpp). 0 = plain WiFi.begin().
-#define WIFI_DIAG   0
+#define WIFI_DIAG   1
 #define WIFI_DIAG_WAIT_MS 20000UL
 
 // ================================================================ ROOM BEHAVIOUR (tune on the real board)

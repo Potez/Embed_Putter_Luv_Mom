@@ -186,14 +186,17 @@ void health_build_modules(JsonObject m, uint32_t now) {
     const bool failing = fail && now && now - fail < 600;
     JsonObject o = actuator_stop_latched() ? mod(m, "relay_light", "warn", "ตัดไฟด้วยปุ่ม G32 (พักอัตโนมัติ)")
                  : failing ? mod(m, "relay_light", "fail", "สั่ง relay แล้ว LDR ไม่เปลี่ยน (light_fail)")
-                 : mod(m, "relay_light", "ok", relay_light() ? "relay ไฟ ON" : "relay ไฟ OFF");
+                 : mod(m, "relay_light", "ok", SINGLE_RELAY ? (relay_light() ? "relay ไฟ + พัดลม ON (G25)" : "relay ไฟ + พัดลม OFF (G25)")
+                                                            : (relay_light() ? "relay ไฟ ON" : "relay ไฟ OFF"));
     o["on"] = relay_light();
     o["switches"] = relay_switches();
     if (fail) o["last_fail"] = fail;
     o["override"] = actuator_override_active();
     o["paused_left_s"] = actuator_paused_left_s();
+#if !SINGLE_RELAY
     JsonObject f = mod(m, "relay_fan", "ok", relay_fan() ? "relay พัดลม ON" : "relay พัดลม OFF");
     f["on"] = relay_fan();
+#endif
   }
 
   // ---- buzzer (mute = hardware switch on the buzzer + line, not readable)
