@@ -37,7 +37,7 @@
 #define SINGLE_RELAY    1
 #define RELAY_LIGHT_PIN 25  // (was 13) relay -> light + fan, OUTPUT, jumper L = active-LOW
 #define RELAY_FAN_PIN   25  // same relay (SINGLE_RELAY 1)
-#define RELAY_ACTIVE_LOW 1  // 2026-12-07: both relay jumpers on L -> LOW = ON, HIGH = OFF (boot = HIGH)
+#define RELAY_ACTIVE_LOW 1  // Jumper L: OUTPUT LOW turns the relay on. INPUT (high impedance) is off at boot and at runtime.
 #define STOP_BTN_PIN    32  // ZX-SWITCH01 cut-off button (a15), INPUT_PULLUP, active-low, interrupt
 #define PIN_DHT11     33   // DHT (a14) - only if USE_DHT 1. G33 is now LINK_RX_PIN (camera board UART)
 // 2026-12-07: the DHT22 moved to the camera board; temp/humidity arrive in its UART packet.
